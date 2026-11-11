@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import time
 
 import requests
@@ -67,13 +68,14 @@ class Explainer:
     def __init__(self, cfg: dict, known_users: set[str] | None = None):
         llm = cfg.get("llm", {})
         self.enabled = bool(llm.get("enabled", True))
-        self.url = llm.get("url", "http://localhost:11434").rstrip("/")
+        self.url = llm.get("url", "http://127.0.0.1:11434").rstrip("/")
         self.model = llm.get("model", "llama3.2:1b")
         self.temperature = float(llm.get("temperature", 0.2))
         self.timeout = float(llm.get("timeout_seconds", 3))
         self.max_sentences = int(llm.get("max_sentences", 3))
         self.known_users = known_users if known_users is not None else set()
         self._down_until = 0.0  # évite de réessayer en boucle un LLM injoignable
+        self._busy = threading.Lock()  # une seule génération à la fois : pas de file d'attente chez Ollama
 
     # ----------------------------------------------------------------- API
     def explain(self, payload: dict, budget_seconds: float | None = None) -> tuple[str, str, dict]:
@@ -87,18 +89,31 @@ class Explainer:
         if timeout <= 0.05:
             return self.fallback(payload), "fallback:délai", meta
 
+        if not self._busy.acquire(blocking=False):
+            # La génération précédente n'est pas finie : on n'empile pas les requêtes chez Ollama
+            return self.fallback(payload), "fallback:occupé", meta
         prompt = self.prompt(payload)
         meta["prompt"] = prompt
         start = time.monotonic()
-        try:
-            text = self._generate(prompt, deadline=start + timeout, timeout=timeout)
-        except requests.Timeout:
+        box: dict = {}
+        worker = threading.Thread(target=self._generate, args=(prompt, box), daemon=True, name="cybertron-llm")
+        worker.start()
+        worker.join(timeout)
+        if worker.is_alive():
+            # Budget épuisé : on répond tout de suite avec les modèles de phrases. La génération n'est pas
+            # interrompue (couper la connexion fait décharger le modèle par Ollama, puis recharger en ~10 s) ;
+            # elle se termine en arrière-plan et libère le verrou.
             meta["latency_s"] = round(time.monotonic() - start, 3)
             return self.fallback(payload), "fallback:délai", meta
-        except (requests.RequestException, ValueError) as exc:
+        exc = box.get("error")
+        if exc is not None:
+            if isinstance(exc, requests.Timeout):
+                meta["latency_s"] = round(time.monotonic() - start, 3)
+                return self.fallback(payload), "fallback:délai", meta
             self._down_until = time.monotonic() + 30
             meta["error"] = type(exc).__name__
             return self.fallback(payload), "fallback:indisponible", meta
+        text = box.get("text", "")
 
         meta["latency_s"] = round(time.monotonic() - start, 3)
         meta["llm_response"] = text
@@ -109,39 +124,30 @@ class Explainer:
             return self.fallback(payload), "fallback:rejetée", meta
         return text, "llm", meta
 
-    def _generate(self, prompt: str, deadline: float, timeout: float) -> str:
-        """Appel au LLM en flux, coupé net à l'échéance.
-
-        Le délai de requests ne borne que l'attente entre deux paquets. On lit donc la réponse morceau
-        par morceau et on ferme la connexion dès que l'échéance est passée : Ollama voit la déconnexion
-        et arrête la génération, ce qui libère le modèle pour l'incident suivant.
-        """
-        chunks: list[str] = []
-        with requests.post(f"{self.url}/api/generate", stream=True, timeout=(min(1.0, timeout), timeout), json={
-            "model": self.model, "prompt": prompt, "stream": True, "keep_alive": "30m",
-            "options": {"temperature": self.temperature, "num_predict": 160},
-        }) as resp:
+    def _generate(self, prompt: str, box: dict) -> None:
+        """Appel au LLM, exécuté dans un fil séparé ; libère le verrou une fois la réponse reçue."""
+        try:
+            resp = requests.post(f"{self.url}/api/generate", timeout=(0.5, 60), json={
+                "model": self.model, "prompt": prompt, "stream": False, "keep_alive": "30m",
+                "options": {"temperature": self.temperature, "num_predict": 160},
+            })
             resp.raise_for_status()
-            for line in resp.iter_lines(chunk_size=1):  # rend la main à chaque octet : échéance vérifiée en continu
-                if time.monotonic() > deadline:
-                    raise requests.Timeout("échéance du budget de réponse dépassée")
-                if not line:
-                    continue
-                part = json.loads(line)
-                chunks.append(part.get("response", ""))
-                if part.get("done"):
-                    break
-        if time.monotonic() > deadline:
-            raise requests.Timeout("échéance du budget de réponse dépassée")
-        return "".join(chunks).strip()
+            box["text"] = (resp.json().get("response") or "").strip()
+        except (requests.RequestException, ValueError) as exc:
+            box["error"] = exc
+        finally:
+            self._busy.release()
 
     def prompt(self, payload: dict) -> str:
+        # Le petit modèle local a tendance aux généralités : on lui dit quels faits citer. Aucun chiffre
+        # dans les consignes (il les recopie, et le contrôle anti-invention rejette alors la réponse).
         return (
             "Tu es le module d'explication de CyberTron, un outil de cybersécurité de laboratoire. "
             "La décision ci-dessous a déjà été prise par l'agent ; tu dois seulement l'expliquer à un analyste. "
-            f"Rédige en français, en {self.max_sentences} phrases au plus. "
+            "Rédige en français, en trois phrases au plus, sans titre, sans liste et sans phrase d'introduction. "
             "Utilise uniquement les faits du JSON : n'invente aucun nombre, aucune adresse IP, aucun nom "
-            "d'utilisateur. Dis ce qui a été observé, pourquoi c'est anormal et quelle réponse a été choisie.\n"
+            "d'utilisateur. Cite l'entité, les valeurs observées les plus anormales avec leur valeur normale, "
+            "le déclencheur, puis la réponse choisie. Aucune généralité sur les attaques, aucune supposition.\n"
             f"JSON : {json.dumps(payload, ensure_ascii=False)}"
         )
 

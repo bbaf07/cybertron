@@ -34,9 +34,14 @@ signatures:
 ml:
   # ocsvm (One-Class SVM, défaut) ou isolation_forest (comparaison)
   algorithm: ocsvm
-  nu: 0.01                 # One-Class SVM : part maximale d'exemples hors frontière
-  gamma:                   # One-Class SVM : largeur du noyau RBF, par source
-    auth: 0.05             # frontière plus lisse : peu de valeurs distinctes en connexion
+  # Réglages par source, choisis par validation croisée (python -m cybertron validate) :
+  # 5 mondes simulés pour choisir, 5 autres pour contrôler, jamais la journée de test.
+  nu:                      # One-Class SVM : part maximale d'exemples hors frontière
+    auth: 0.005
+    privilege: 0.01
+    network: 0.01
+  gamma:                   # One-Class SVM : largeur du noyau RBF
+    auth: 0.01             # frontière très lisse : peu de valeurs distinctes en connexion
     privilege: scale
     network: scale
   n_estimators: 200        # Isolation Forest
@@ -54,7 +59,7 @@ incidents:
 # -----------------------------------------------------------------------------
 llm:
   enabled: true
-  url: http://localhost:11434
+  url: http://127.0.0.1:11434   # IPv4 explicite : sous Windows, « localhost » essaie d'abord ::1 et perd environ 2 s
   model: llama3.2:1b
   temperature: 0.2
   timeout_seconds: 3

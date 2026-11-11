@@ -50,50 +50,61 @@ import threading  # noqa: E402
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer  # noqa: E402
 
 
-def _fake_llm(chunks: list[str], delay: float):
-    """Serveur Ollama minimal qui renvoie ``chunks`` en flux, un toutes les ``delay`` secondes."""
+def _fake_llm(text: str, delay: float):
+    """Serveur Ollama minimal : répond ``text`` au bout de ``delay`` secondes ; compte les générations finies."""
+    finished = []
+
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):  # noqa: N802
             self.rfile.read(int(self.headers.get("Content-Length", 0)))
-            self.send_response(200)
-            self.send_header("Content-Type", "application/x-ndjson")
-            self.end_headers()
+            time.sleep(delay)
+            body = json.dumps({"response": text, "done": True}).encode()
             try:
-                for i, c in enumerate(chunks):
-                    time.sleep(delay)
-                    self.wfile.write((json.dumps({"response": c, "done": i == len(chunks) - 1}) + "\n").encode())
-                    self.wfile.flush()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                finished.append(text)
             except (BrokenPipeError, ConnectionResetError):
-                pass  # le client a coupé à l'échéance : c'est le comportement attendu
+                pass
 
         def log_message(self, *args):
             pass
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.finished = finished
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
 
 
-def test_llm_coupe_net_a_l_echeance(cfg):
-    server = _fake_llm(["mot "] * 40, delay=0.2)  # 8 s de génération au total
+def test_llm_lent_secours_dans_le_budget_sans_couper_la_generation(cfg):
+    server = _fake_llm("L'IP 198.51.100.7 a fait 12 échecs.", delay=2.0)
     try:
         ex = Explainer(cfg)
         ex.url = f"http://127.0.0.1:{server.server_port}"
         start = time.monotonic()
         _, mode, _ = ex.explain(PAYLOAD, budget_seconds=1.0)
         assert mode == "fallback:délai"
-        assert time.monotonic() - start < 1.6     # le budget est tenu, malgré un serveur qui parle encore
+        assert time.monotonic() - start < 1.4          # le budget est tenu
+        # Pendant que la génération finit, l'appel suivant ne fait pas la queue chez le LLM
+        t = time.monotonic()
+        assert ex.explain(PAYLOAD, budget_seconds=1.0)[1] == "fallback:occupé"
+        assert time.monotonic() - t < 0.3
+        time.sleep(1.5)
+        assert len(server.finished) == 1                # la génération est allée au bout : jamais coupée
     finally:
         server.shutdown()
 
 
 def test_llm_reponse_rapide_acceptee(cfg):
-    server = _fake_llm(["L'IP 198.51.100.7 ", "a fait 12 échecs en 60 s. ", "Elle a été bloquée."], delay=0.05)
+    server = _fake_llm("L'IP 198.51.100.7 a fait 12 échecs en 60 s. Elle a été bloquée.", delay=0.1)
     try:
         ex = Explainer(cfg, known_users={"alice"})
         ex.url = f"http://127.0.0.1:{server.server_port}"
         text, mode, meta = ex.explain(PAYLOAD, budget_seconds=3.0)
         assert mode == "llm", meta
         assert "198.51.100.7" in text and "12" in text
+        assert ex.explain(PAYLOAD, budget_seconds=3.0)[1] == "llm"   # le verrou a bien été libéré
     finally:
         server.shutdown()

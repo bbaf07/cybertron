@@ -48,3 +48,22 @@ jobs:
 
       - name: Vérifier l'intégrité du journal d'audit
         run: python -m cybertron verify-audit
+
+  docker:
+    name: Image Docker et configuration compose
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v5
+
+      - name: Vérifier les fichiers compose (avec et sans GPU)
+        run: |
+          docker compose config --quiet
+          docker compose -f docker-compose.yml -f docker-compose.gpu.yml --profile llm config --quiet
+
+      - name: Construire l'image CyberTron
+        run: docker build -f docker/Dockerfile -t cybertron:ci .
+
+      - name: Lancer les tests dans l'image
+        run: docker run --rm --network none cybertron:ci python -m pytest -q -p no:cacheprovider

@@ -144,6 +144,56 @@ def cmd_demo(cfg, args) -> int:
     print("\n4/4 Adaptation"); return cmd_adapt(cfg, args)
 
 
+def cmd_add_analyst(cfg, args) -> int:
+    import getpass
+    from . import auth
+    if args.password_stdin:
+        password = sys.stdin.readline().rstrip("\r\n")
+    else:
+        password = getpass.getpass("Mot de passe (10 caractères au moins) : ")
+        if getpass.getpass("Confirmez le mot de passe : ") != password:
+            print("Les deux mots de passe diffèrent : compte non créé.")
+            return 1
+    try:
+        name = auth.add_analyst(cfg, args.name, password, replace=args.replace)
+    except ValueError as exc:
+        print(exc)
+        return 1
+    print(f"Compte analyste {name} {'mis à jour' if args.replace else 'créé'} ({auth.analysts_path(cfg)}).")
+    return 0
+
+
+def cmd_list_analysts(cfg, args) -> int:
+    from . import auth
+    names = auth.list_analysts(cfg)
+    print("\n".join(names) if names else "Aucun compte analyste : python -m cybertron add-analyst <nom>")
+    return 0
+
+
+def cmd_remove_analyst(cfg, args) -> int:
+    from . import auth
+    ok = auth.remove_analyst(cfg, args.name)
+    print(f"Compte {args.name} supprimé." if ok else f"Aucun compte {args.name}.")
+    return 0 if ok else 1
+
+
+def cmd_validate(cfg, args) -> int:
+    from .validation import run_validation
+    print(f"Validation croisée : {args.selection} mondes de sélection, {args.holdout} mondes de contrôle "
+          f"({args.train_days} journées d'apprentissage chacun). Compter quelques minutes.")
+    r = run_validation(cfg, args.selection, args.holdout, args.train_days)
+    for s in r["chosen"]:
+        cur, new = r["current"][s], r["chosen"][s]
+        print(f"  {s:9} actuel nu {cur[0]}, gamma {cur[1]}  ->  choisi nu {new[0]}, gamma {new[1]}")
+    for name in ("actuel", "choisi"):
+        h = r["holdout"][name]
+        print(f"  contrôle, réglage {name} : rappel {_pct(h['recall']['mean'])} (min {_pct(h['recall']['min'])}), "
+              f"faux positifs {_pct(h['false_positive_rate']['mean'])}, précision {_pct(h['precision']['mean'])} "
+              f"(min {_pct(h['precision']['min'])})")
+    print(f"Rapport : {Path(cfg['paths']['reports_dir']) / 'validation_report.md'}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -161,11 +211,21 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("report"); p.add_argument("incident_id")
     p = sub.add_parser("reset"); p.add_argument("--yes", action="store_true")
     sub.add_parser("demo")
+    p = sub.add_parser("add-analyst", help="créer un compte analyste (mot de passe demandé)")
+    p.add_argument("name"); p.add_argument("--replace", action="store_true", help="changer le mot de passe")
+    p.add_argument("--password-stdin", action="store_true", help="lire le mot de passe sur l'entrée standard")
+    sub.add_parser("list-analysts")
+    p = sub.add_parser("remove-analyst"); p.add_argument("name")
+    p = sub.add_parser("validate", help="validation croisée des réglages du One-Class SVM")
+    p.add_argument("--selection", type=int, default=5, help="mondes simulés pour choisir")
+    p.add_argument("--holdout", type=int, default=5, help="mondes simulés pour contrôler")
+    p.add_argument("--train-days", type=int, default=10, help="journées normales d'apprentissage par monde")
     args = parser.parse_args(argv)
     cfg = load_config(args.config)
     handlers = {"simulate": cmd_simulate, "train": cmd_train, "evaluate": cmd_evaluate, "adapt": cmd_adapt,
                 "run": cmd_run, "verify-audit": cmd_verify, "report": cmd_report, "reset": cmd_reset,
-                "demo": cmd_demo}
+                "demo": cmd_demo, "validate": cmd_validate,
+                "add-analyst": cmd_add_analyst, "list-analysts": cmd_list_analysts, "remove-analyst": cmd_remove_analyst}
     return handlers[args.command](cfg, args)
 
 

@@ -66,7 +66,10 @@ class SourceModel:
             if isinstance(gamma, dict):  # réglage par source
                 gamma = gamma.get(self.source, "scale")
             gamma = gamma if gamma == "scale" else float(gamma)
-            self.model = OneClassSVM(nu=float(self.params.get("nu", 0.01)), gamma=gamma).fit(
+            nu = self.params.get("nu", 0.01)
+            if isinstance(nu, dict):  # réglage par source, comme gamma
+                nu = nu.get(self.source, 0.01)
+            self.model = OneClassSVM(nu=float(nu), gamma=gamma).fit(
                 self.scaler.transform(unique))
             # Seuil : score minimal de la base normale d'origine (les exemples ajoutés par
             # retour analyste élargissent la frontière sans abaisser ce seuil).

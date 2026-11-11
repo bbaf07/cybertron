@@ -21,15 +21,21 @@ cd Documents\CyberTron\cybertron
 python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 .venv\Scripts\python -m cybertron demo          # simule, entraîne, mesure, réentraîne (~20 s)
+.venv\Scripts\python -m cybertron add-analyst analyste.n1   # compte analyste (mot de passe demandé)
 .venv\Scripts\streamlit run dashboard\app.py    # tableau de bord : http://localhost:8501
 ```
 
-Dans le tableau de bord, ouvrez la barre latérale des réglages (flèche en haut à gauche), renseignez un identifiant
-analyste, puis activez **Lecture en direct** : la journée simulée défile toute seule et les attaques arrivent en temps
+Dans le tableau de bord, ouvrez la barre latérale des réglages (flèche en haut à gauche), connectez-vous avec
+votre compte analyste, puis activez **Lecture en direct** : la journée simulée défile toute seule et les attaques arrivent en temps
 réel (ou cliquez sur **Tout ingérer**). Le rail de gauche passe d'une vue à l'autre : **Contrôle** (flux suspects,
 journal brut, aperçu), **Enquête** (dossier d'un incident et validation humaine), **Analyse** (chronologie, mesures
 avant / après, adaptation du modèle) et **Audit**. La file d'incidents reste visible partout ; les quarantaines à
 valider y sont en tête, marquées en ambre. Un clic sur un incident ouvre son dossier.
+
+**Comptes analystes.** Seul un analyste connecté peut valider une quarantaine, qualifier une alerte ou
+réentraîner le modèle, et chaque décision est signée de son identifiant. Les mots de passe ne sont jamais
+stockés : seulement une empreinte PBKDF2-SHA256 salée (600 000 itérations) dans `data/analysts.json`, hors
+dépôt Git. Après 5 échecs, un compte est bloqué 5 minutes.
 
 Le tableau de bord reprend l'identité des rapports du projet (palette teal, Cambria et Calibri, motif de
 circuits de la page de garde) en thème sombre, sur un fond animé (halos qui dérivent, grille de circuit qui
@@ -39,17 +45,26 @@ il lit `.streamlit/config.toml` et n'écoute que sur `localhost`.
 Explications par LLM (facultatif) : installez [Ollama](https://ollama.com), puis `ollama pull llama3.2:1b`.
 Sans Ollama, les modèles de phrases prennent le relais automatiquement.
 
-Mesure sur la journée rejouée, avec Ollama 0.40 et `llama3.2:1b` sur GPU (NVIDIA RTX 5060 portable).
-Sur 24 incidents :
+Mesure sur la journée rejouée (24 incidents), avec Ollama 0.40 et `llama3.2:1b` sur GPU (NVIDIA RTX 5060
+portable), trois essais : **23, 21 et 24 explications rédigées par le LLM**, en 0,8 s en moyenne ; les autres
+sont rejetées par le contrôle anti-invention et remplacées par les modèles de phrases. Réponse complète :
+2,2 s au plus (cible < 5 s).
 
-* 18 explications sont rédigées par le LLM, en 1,7 s en moyenne ;
-* 3 passent au secours parce que le LLM dépasse le temps restant ;
-* 3 sont rejetées par le contrôle anti-invention (nombre absent des faits fournis).
+Comment le budget de temps est tenu :
 
-La réponse complète reste sous 5 s (3,8 s au plus). L'appel au LLM se fait en flux et la connexion est fermée
-dès que le budget est épuisé : Ollama arrête alors la génération et reste libre pour l'incident suivant. Le
-premier appel charge le modèle en mémoire (jusqu'à une minute) ; il y reste ensuite 30 minutes. Sur
-processeur seul, le modèle génère environ 7 fois moins vite et la plupart des explications passent au secours.
+* l'URL est `http://127.0.0.1:11434` : sous Windows, `localhost` essaie d'abord l'IPv6 `::1` et perd
+  environ 2 s par appel ;
+* la génération tourne dans un fil séparé ; à l'échéance, l'agent répond avec les modèles de phrases sans
+  attendre. La requête n'est **jamais coupée** : Ollama 0.40 décharge le modèle quand un client se
+  déconnecte, puis met plus de 10 s à le recharger ;
+* une seule génération à la fois : si la précédente n'est pas finie, l'explication passe au secours
+  (`fallback:occupé`) au lieu de faire la queue.
+
+Sur ce poste, le serveur d'Ollama plante parfois avec « CUDA error: an illegal instruction » (pilote
+NVIDIA récent, RTX 5060), surtout quand un prompt très différent a été envoyé juste avant. CyberTron
+passe alors au secours le temps qu'Ollama recharge le modèle. Une mise à jour d'Ollama ou du pilote
+NVIDIA devrait corriger ce défaut. Sur processeur seul, le modèle génère environ 7 fois moins vite et la
+plupart des explications passent au secours.
 
 ## Commandes
 
@@ -62,8 +77,11 @@ processeur seul, le modèle génère environ 7 fois moins vite et la plupart des
 | `python -m cybertron run` | rejoue `live_stream.jsonl` dans l'agent (base persistante) |
 | `python -m cybertron verify-audit` | vérifie la chaîne SHA-256 du journal d'audit |
 | `python -m cybertron report INC-…` | rapport post-incident Markdown |
-| `python -m cybertron reset --yes` | efface base, journal, modèles et rapports |
-| `python -m pytest` | 35 tests unitaires et de bout en bout (lancés aussi par GitHub Actions à chaque envoi) |
+| `python -m cybertron validate` | validation croisée des réglages du One-Class SVM (environ 12 min) |
+| `python -m cybertron add-analyst <nom>` | crée un compte analyste (`--replace` pour changer le mot de passe) |
+| `python -m cybertron list-analysts` / `remove-analyst <nom>` | liste ou supprime les comptes |
+| `python -m cybertron reset --yes` | efface base, journal, modèles et rapports (pas les comptes) |
+| `python -m pytest` | 42 tests unitaires et de bout en bout (lancés aussi par GitHub Actions à chaque envoi) |
 
 ## Architecture
 
@@ -78,7 +96,7 @@ journaux JSON ─► parser ─► features ─► signatures (R-BF-01, R-BF-02)
                               playbook (simulé)      explication (Ollama     journal d'audit
                               alerte / quarantaine   ou phrases, ≤ 3 s,      SQLite + JSON,
                               / escalade             anti-invention)         hash SHA-256 chaîné
-                                       └──────────────► tableau de bord Streamlit (5 vues)
+                                       └──────────────► tableau de bord Streamlit (4 vues)
 ```
 
 | Module | Fichier | Exigences |
@@ -94,6 +112,8 @@ journaux JSON ─► parser ─► features ─► signatures (R-BF-01, R-BF-02)
 | Agent (orchestration, HITL, feedback) | `cybertron/agent.py` | SF-04 à SF-06, §7.2 |
 | Base et journal d'audit | `cybertron/store.py` | SNF-02, §7.3 |
 | Mesures et adaptation | `cybertron/pipeline.py` | §3.1, §6.2 |
+| Validation croisée des réglages | `cybertron/validation.py` | §3.1 |
+| Comptes analystes | `cybertron/auth.py` | SF-05, SNF-02 |
 | Exports et rapport post-incident | `cybertron/report.py` | §7.4 |
 | Tableau de bord | `dashboard/app.py` | SF-05, SNF-04, §7.1 |
 
@@ -104,7 +124,8 @@ journaux JSON ─► parser ─► features ─► signatures (R-BF-01, R-BF-02)
   * `R-BF-02` : un succès après au moins 3 échecs en 5 min.
 * **ML** : un One-Class SVM par source, appris **uniquement sur le comportement normal** (10 jours
   ouvrés simulés). Les variables sont standardisées. Le seuil est le score le plus bas de la base
-  normale. Le type d'attaque découle de la source :
+  normale. Les réglages `nu` et `gamma` de chaque source sont choisis par validation croisée (voir plus
+  bas). Le type d'attaque découle de la source :
   * connexions → force brute (par exemple une pulvérisation lente que la signature ne voit pas) ;
   * privilèges → abus de privilèges ;
   * réseau → trafic anormal (exfiltration, balayage de ports).
@@ -138,30 +159,50 @@ L'analyste dispose de trois décisions, chacune avec une justification obligatoi
 La commande `adapt` simule l'analyste sur la journée `feedback_day`, puis mesure sur `test_day`, une
 journée jamais utilisée pour apprendre.
 
+## Validation croisée des réglages (`python -m cybertron validate`)
+
+Les réglages du One-Class SVM avaient d'abord été choisis en observant la journée de test, ce qui pouvait
+flatter les résultats. Ils sont désormais choisis sans jamais regarder les journées qui servent à juger :
+
+1. 24 réglages candidats (`nu` × `gamma`) sont entraînés et mesurés dans **5 mondes simulés** indépendants
+   (graines 1000 à 1004), chacun avec ses 10 journées d'apprentissage et sa journée de validation ;
+2. chaque source est réglée séparément : rappel moyen ≥ 90 %, puis le moins de faux incidents ;
+3. le réglage choisi est contrôlé sur **5 autres mondes** (graines 9000 à 9004), jamais utilisés pour choisir.
+
+Résultat : les réglages actuels des privilèges et du réseau sont confirmés ; pour les connexions,
+`nu 0,005, gamma 0,01` remplace `nu 0,01, gamma 0,05`.
+
+| Mondes de contrôle (moyenne ; min-max) | Ancien réglage | Réglage validé |
+|---|---|---|
+| Rappel | 100 % | 100 % |
+| Taux de faux positifs | 1,40 % (1,20-1,62) | 1,28 % (1,07-1,51) |
+| Précision des alertes | 86,4 % (85,7-88,9) | 91,6 % (88,9-92,3) |
+| Faux incidents par journée | 3,8 (3-4) | 2,2 (2-3) |
+
 ## Résultats mesurés (`python -m cybertron adapt`)
 
 | Indicateur | Avant | Après | Cible |
 |---|---|---|---|
 | Rappel (scénarios détectés) | 100 % (24/24) | 100 % (24/24) | ≥ 90 % |
-| Taux de faux positifs (événements normaux) | 1,2 % | 0,1 % | ≤ 10 % |
-| Précision des alertes | 85,7 % | 100 % | +10 points |
-| Temps de réponse (ingestion → playbook) | ≈ 12 ms, max 35 ms | idem | < 5 s |
+| Taux de faux positifs (événements normaux) | 1,13 % | 0,15 % | ≤ 10 % |
+| Précision des alertes | 92,3 % | 100 % | +10 points |
+| Temps de réponse (ingestion → playbook) | ≈ 11 ms, max 40 ms | idem | < 5 s |
 
-**Gain de précision : +14,3 points.**
+**Gain de précision : +7,7 points**, sous la cible de +10 points. Ce n'est pas une régression : la
+détection est meilleure dès le départ grâce aux réglages validés (92,3 % au lieu de 85,7 %), et le
+résultat après adaptation est le même (100 %). Il reste moins de fausses alertes à corriger, donc
+l'écart mesuré est plus petit.
 
-Contrôle sur trois autres journées jamais vues (graines différentes) :
+Contrôle sur quatre autres journées jamais vues : le rappel reste à 100 % et la précision après adaptation
+vaut 92,3 %, 100 %, 96 % et 96 % (gain de +3,4 à +7,7 points).
 
-* le rappel reste à 100 % ;
-* le taux de faux positifs passe d'environ 2 % à environ 0,25 % ;
-* le gain de précision vaut +17,2, +5,7 et +11,8 points.
+**Plusieurs journées de retours ?** Mesuré avec 1 à 4 journées de retours successives : les journées 2 et
+3 n'apportent rien (leurs fausses alertes ressemblent à celles déjà corrigées), et la 4ᵉ dégrade la
+précision (environ −3,8 points en moyenne). Elle contient une attaque manquée, qui remonte le seuil et fait
+réapparaître des fausses alertes. La boucle reste donc à une journée de retours ; recalibrer le seuil sur
+les attaques manquées demande plus de précautions.
 
-L'objectif de +10 points est donc atteint sur la plupart des journées, mais pas toutes. Il dépend de la
-quantité de retours fournis.
-
-Limites à connaître :
-
-* les données sont simulées par l'équipe, donc ces chiffres valent pour ce laboratoire ;
-* les réglages du One-Class SVM (`nu`, `gamma` par source) ont été choisis en observant la journée de test.
+Limite à connaître : les données sont simulées par l'équipe, donc ces chiffres valent pour ce laboratoire.
 
 ## Docker (laboratoire isolé)
 
@@ -179,6 +220,12 @@ Architecture réseau, vérifiée avec Docker Desktop 4.99 :
   transmet le tableau de bord, WebSocket compris, sur `127.0.0.1:8501` et nulle part ailleurs ;
 * les conteneurs CyberTron et nginx tournent sans privilèges, et le relais est en lecture seule.
 
+Créer un compte analyste dans le conteneur (le mot de passe est demandé dans le terminal) :
+
+```bash
+docker compose exec cybertron python -m cybertron add-analyst analyste.n1
+```
+
 Si le modèle est déjà installé sur le poste, il peut être copié dans le volume au lieu d'être retéléchargé
 (PowerShell) :
 
@@ -187,8 +234,7 @@ docker run --rm --network none --entrypoint sh -v cybertron_ollama-models:/root/
 ```
 
 Sur processeur seul, Ollama génère environ 20 jetons/s dans Docker et la plupart des explications passent
-aux modèles de phrases. Avec `docker-compose.gpu.yml`, environ 130 jetons/s : 5 explications LLM sur 5 au
-test, en 1 s environ.
+aux modèles de phrases. Avec `docker-compose.gpu.yml`, environ 130 jetons/s, comme sur le poste.
 
 ## Note Windows
 

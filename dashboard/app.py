@@ -13,7 +13,6 @@ attend une action humaine. Les tableaux sont rendus en HTML : aucune dépendance
 
 from __future__ import annotations
 
-import base64
 import html
 import io
 import json
@@ -34,6 +33,7 @@ ASSETS = Path(__file__).resolve().parent / "assets"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from cybertron import auth  # noqa: E402
 from cybertron.agent import CyberTronAgent  # noqa: E402
 from cybertron.config import load_config  # noqa: E402
 from cybertron.features import FEATURE_LABELS  # noqa: E402
@@ -61,12 +61,6 @@ STATUS = {  # libellé, couleur du texte, fond
 }
 VIEWS = ["Contrôle", "Enquête", "Analyse", "Audit"]
 
-
-def _b64(path: Path) -> str:
-    return base64.b64encode(path.read_bytes()).decode() if path.exists() else ""
-
-
-CIRCUIT = _b64(ASSETS / "circuit.jpg")
 
 st.markdown(f"""
 <style>
@@ -115,24 +109,6 @@ h1, h2, h3, h4 {{ font-family: var(--serif) !important; color:var(--teal) !impor
 .ct-h2 {{ font-family:var(--serif); color:var(--teal); font-size:1.12rem; font-weight:700; margin:1.1rem 0 .45rem; }}
 .ct-lead {{ color:var(--muted); font-size:.98rem; max-width:72ch; margin:-.2rem 0 .8rem; line-height:1.45; }}
 
-/* Bandeau : la page de garde des rapports */
-.ct-band {{ position:relative; overflow:hidden; border-radius:4px; color:#fff; padding:22px 28px 20px;
-           border:1px solid rgba(94,200,192,.25); box-shadow:0 0 40px rgba(0,0,0,.45), 0 0 24px rgba(94,200,192,.08) inset;
-           background:
-             linear-gradient(90deg, var(--deep) 0%, var(--deep) 62%, rgba(0,54,58,.7) 80%, rgba(0,54,58,.1) 100%),
-             url("data:image/jpeg;base64,{CIRCUIT}") right center / auto 125% no-repeat,
-             linear-gradient(135deg, #001E21, #005C62); }}
-.ct-band .brand {{ display:flex; align-items:baseline; gap:14px; flex-wrap:wrap; }}
-.ct-band .brand b {{ font-family:var(--serif); font-size:2.3rem; line-height:1; font-weight:700; color:#fff; }}
-.ct-band .brand span {{ font-family:var(--sans); font-weight:300; font-size:1.35rem; color:#BFEAE5; }}
-.ct-band .rule {{ width:72px; height:4px; background:var(--mint); margin:12px 0 14px; }}
-.ct-kpis {{ display:grid; grid-template-columns:repeat(auto-fill, minmax(128px, 1fr)); gap:10px 22px; max-width:960px; }}
-.ct-kpi .v {{ white-space:nowrap; }}
-.ct-kpi .l {{ line-height:1.25; hyphens:none; overflow-wrap:normal; }}
-.ct-kpi .v {{ font-family:var(--serif); font-size:1.75rem; font-weight:700; line-height:1.05; color:#fff;
-             font-variant-numeric: tabular-nums; }}
-.ct-kpi .l {{ font-size:.84rem; color:#BFEAE5; }}
-.ct-kpi.human .v {{ color:#FCD9A6; }}
 
 /* Bannière d'action humaine (ambre) */
 .ct-human {{ border-left:4px solid var(--human); background:var(--human-bg); color:#FBD38D; padding:10px 14px;
@@ -158,9 +134,6 @@ h1, h2, h3, h4 {{ font-family: var(--serif) !important; color:var(--teal) !impor
            white-space:nowrap; border:1px solid currentColor; }}
 .ct-sevdot {{ display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; vertical-align:middle; }}
 
-/* Explication : encadré des rapports */
-.ct-expl {{ background:rgba(0,81,87,.30); border-left:4px solid var(--mint); padding:12px 16px; line-height:1.55;
-           font-size:1rem; max-width:80ch; }}
 .ct-src {{ color:var(--muted); font-size:.82rem; margin-top:5px; }}
 
 /* Répartition par sévérité */
@@ -175,28 +148,15 @@ h1, h2, h3, h4 {{ font-family: var(--serif) !important; color:var(--teal) !impor
 .ct-tl li.h::before {{ border-color:var(--human); background:var(--human-bg); }}
 .ct-tl .t {{ color:var(--muted); font-size:.8rem; font-variant-numeric:tabular-nums; }}
 
-/* Comparaison avant / après */
-.ct-bar {{ display:grid; grid-template-columns: 210px 1fr 64px; align-items:center; gap:10px; margin:5px 0; font-size:.9rem; }}
-.ct-bar .track {{ height:14px; background:var(--pale); border-radius:2px; overflow:hidden; }}
-.ct-bar .fill {{ height:100%; }}
-.ct-bar .val {{ text-align:right; font-variant-numeric:tabular-nums; font-weight:700; }}
 
 /* Barre latérale : teal profond */
 [data-testid="stSidebar"] {{ background:rgba(0,30,33,.92); border-right:1px solid rgba(94,200,192,.18);
                             backdrop-filter:blur(6px); }}
 [data-testid="stSidebar"] * {{ color:#DDF2EF; }}
-[data-testid="stSidebar"] .ct-side-logo {{ margin:2px 0 6px; }}
 [data-testid="stSidebar"] .ct-side-name {{ font-family:var(--serif); font-size:1.5rem; font-weight:700; color:#fff; }}
 [data-testid="stSidebar"] .ct-side-sub {{ font-size:.85rem; color:#9FD3CD; margin-bottom:10px; }}
 [data-testid="stSidebar"] .ct-side-h {{ font-family:var(--serif); color:#fff; font-size:1.02rem; margin:16px 0 6px;
                                        border-bottom:1px solid rgba(255,255,255,.18); padding-bottom:3px; }}
-[data-testid="stSidebar"] [data-testid="stRadioOption"] {{ padding:6px 10px; border-radius:3px; width:100%; margin:0; }}
-[data-testid="stSidebar"] [data-testid="stRadioOption"] > div > div:first-child:not([data-testid]) {{ display:none; }}
-[data-testid="stSidebar"] [data-testid="stRadioOption"]:hover {{ background:rgba(255,255,255,.07); }}
-[data-testid="stSidebar"] [data-testid="stRadioOption"]:has(input:checked) {{ background:rgba(94,200,192,.18);
-    box-shadow: inset 3px 0 0 var(--mint); }}
-[data-testid="stSidebar"] [data-testid="stRadioOption"]:has(input:checked) p {{ color:#fff; font-weight:700; }}
-[data-testid="stSidebar"] [data-testid="stRadioOption"] p {{ font-size:.98rem; }}
 [data-testid="stSidebar"] input {{ color:var(--ink) !important; }}
 [data-testid="stSidebar"] [data-baseweb="input"] {{ background:var(--pale); }}
 [data-testid="stSidebar"] .stButton > button {{ background:transparent; border:1px solid var(--mint); color:#fff; }}
@@ -205,8 +165,6 @@ h1, h2, h3, h4 {{ font-family: var(--serif) !important; color:var(--teal) !impor
 [data-testid="stSidebar"] [data-testid="stProgress"] > div > div {{ background:rgba(255,255,255,.18); }}
 [data-testid="stSidebar"] [data-testid="stProgress"] > div > div > div > div {{ background:var(--mint); }}
 .ct-status-line {{ font-size:.87rem; margin:3px 0; }}
-[data-testid="stSidebar"] .ct-side-pending {{ color:var(--human); font-weight:700; font-size:.88rem; margin:6px 0 0 10px;
-                                             animation:ct-breathe 2.2s ease-in-out infinite; }}
 
 /* Boutons et champs de la zone principale */
 .stButton > button, .stDownloadButton > button, [data-testid="stFormSubmitButton"] > button {{
@@ -223,51 +181,13 @@ button:focus-visible, input:focus-visible, textarea:focus-visible {{ outline:3px
 [data-testid="stAudio"] {{ position:absolute; width:1px; height:1px; overflow:hidden; opacity:0; }}
 [data-testid="stMetricValue"] {{ font-family:var(--serif); color:var(--teal); }}
 
-@media (max-width: 760px) {{
-  .ct-band {{ padding:18px; background-size: auto, 0 0, auto; }}
-  .ct-band .brand b {{ font-size:1.8rem; }}
-  .ct-bar {{ grid-template-columns: 1fr 60px; }}
-  .ct-bar .lbl {{ grid-column: 1 / -1; }}
-}}
 /* ===================== Mouvement : chaque animation dit quelque chose ===================== */
-/* Impulsions qui parcourent les pistes de circuit du bandeau = le flux de journaux */
-.ct-band {{ isolation:isolate; }}
-.ct-band > * {{ position:relative; z-index:2; }}
-.ct-band svg.ct-traces {{ position:absolute; z-index:1; right:0; top:0; width:30%; height:100%; pointer-events:none; }}
-.ct-band .ct-kpis, .ct-band .ct-flow {{ max-width:calc(74% - 10px); }}
-@media (max-width: 1100px) {{ .ct-band svg.ct-traces {{ display:none; }} .ct-band .ct-kpis, .ct-band .ct-flow {{ max-width:none; }} }}
-.ct-traces .tr {{ fill:none; stroke:rgba(94,200,192,.16); stroke-width:1.2; vector-effect:non-scaling-stroke; }}
-.ct-traces .sp {{ vector-effect:non-scaling-stroke; }}
-.ct-traces .sp {{ fill:none; stroke:#9FF5EC; stroke-width:2.6; stroke-linecap:round; stroke-dasharray:22 700;
-                 stroke-dashoffset:722; filter:drop-shadow(0 0 4px #5EC8C0); animation:ct-run 3.6s linear infinite; }}
-.ct-traces .nd {{ fill:#5EC8C0; opacity:.55; animation:ct-blink 2.4s ease-in-out infinite; }}
-@keyframes ct-run {{ to {{ stroke-dashoffset:0; }} }}
-@keyframes ct-blink {{ 0%,100% {{ opacity:.25; }} 50% {{ opacity:.95; }} }}
-/* Ligne de balayage, comme un radar qui surveille */
-.ct-band::after {{ content:""; position:absolute; z-index:1; top:0; bottom:0; width:140px; left:-160px;
-                  background:linear-gradient(90deg, transparent, rgba(159,245,236,.10), transparent);
-                  animation:ct-scan 7s ease-in-out infinite; }}
-@keyframes ct-scan {{ 0% {{ left:-160px; }} 60%,100% {{ left:110%; }} }}
-/* Progression du flux simulé, en bas du bandeau */
-.ct-flow {{ margin-top:14px; display:flex; align-items:center; gap:12px; font-size:.82rem; color:#BFEAE5; }}
-.ct-flow .bar {{ flex:1; max-width:520px; height:4px; background:rgba(255,255,255,.14); border-radius:2px; overflow:hidden; }}
-.ct-flow .bar i {{ display:block; height:100%; background:var(--mint); transition:width .9s ease; }}
-.ct-flow.live .bar i {{ background:linear-gradient(90deg, var(--mint), #CFFAF5, var(--mint)); background-size:200% 100%;
-                        animation:ct-shimmer 1.4s linear infinite; }}
-@keyframes ct-shimmer {{ to {{ background-position:-200% 0; }} }}
-/* Point « en direct » */
-.ct-live {{ display:inline-flex; align-items:center; gap:7px; font-size:.82rem; font-weight:700; color:#FCA5A5;
-           text-transform:none; margin-left:6px; }}
-.ct-live::before {{ content:""; width:9px; height:9px; border-radius:50%; background:#EF4444;
-                   box-shadow:0 0 0 0 rgba(239,68,68,.7); animation:ct-ping 1.6s ease-out infinite; }}
-@keyframes ct-ping {{ 70% {{ box-shadow:0 0 0 9px rgba(239,68,68,0); }} 100% {{ box-shadow:0 0 0 0 rgba(239,68,68,0); }} }}
 /* Compteurs qui défilent de l'ancienne à la nouvelle valeur */
 @property --ct-n {{ syntax:'<integer>'; inherits:false; initial-value:0; }}
 .ct-count {{ --ct-n: var(--to); counter-reset:ct var(--ct-n); animation:ct-count 1.1s cubic-bezier(.2,.7,.2,1); }}
 .ct-count::after {{ content:counter(ct); }}
 @keyframes ct-count {{ from {{ --ct-n: var(--from); }} to {{ --ct-n: var(--to); }} }}
 /* Ce qui attend un humain respire doucement */
-.ct-kpi.human .v {{ animation:ct-breathe 2.2s ease-in-out infinite; }}
 @keyframes ct-breathe {{ 50% {{ color:#FFE7C2; text-shadow:0 0 14px rgba(252,217,166,.55); }} }}
 /* Nouvelle alerte : la ligne arrive et s'éclaire */
 .ct-table tr.ct-new td {{ animation:ct-flash 2.6s ease-out; }}
@@ -280,8 +200,6 @@ button:focus-visible, input:focus-visible, textarea:focus-visible {{ outline:3px
 /* Chronologie qui se dessine étape par étape */
 .ct-tl li {{ animation:ct-step .45s ease-out both; }}
 @keyframes ct-step {{ from {{ opacity:0; transform:translateY(6px); }} }}
-/* Barres avant / après qui se remplissent */
-.ct-bar .fill {{ transform-origin:left; animation:ct-grow 1.1s cubic-bezier(.2,.7,.2,1) both; }}
 /* Chaîne de hash vérifiée maillon par maillon */
 .ct-chain {{ display:flex; align-items:center; flex-wrap:wrap; gap:0; margin:10px 0 12px; }}
 .ct-chain .blk {{ min-width:74px; padding:6px 8px; border:2px solid var(--line); border-radius:3px; font-size:.74rem;
@@ -298,7 +216,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible {{ outline:3px
 @keyframes ct-seal {{ from {{ opacity:.3; }} }}
 
 @media (prefers-reduced-motion: reduce) {{ * {{ transition:none !important; animation:none !important; }}
-  .ct-band::after {{ display:none; }} .ct-chain.ok .blk {{ border-color:var(--teal); background:var(--pale); }}
+  .ct-chain.ok .blk {{ border-color:var(--teal); background:var(--pale); }}
   .stApp::before, .stApp::after {{ animation:none !important; }} }}
 </style>
 """, unsafe_allow_html=True)
@@ -460,8 +378,6 @@ st.markdown("""
 .ct-logo.still .ecg { stroke-dasharray:none; }
 .ct-logo.still .sweep, .ct-logo.still .grid { display:none; }
 @media (prefers-reduced-motion: reduce) { .ct-logo * { animation:none !important; } .ct-logo .ecg { stroke-dasharray:none; } }
-.hx-top .logo { width:34px; height:34px; border-radius:9px; background:linear-gradient(135deg,var(--teal),var(--head));
-                display:grid; place-items:center; font-family:var(--serif); font-weight:700; color:#032a2d; }
 .hx-top h1 { font-family:var(--serif) !important; font-size:1.3rem !important; margin:0 !important; padding:0 !important; color:#fff !important; }
 .hx-top h1 span { color:var(--muted); font-family:var(--sans); font-weight:400; font-size:.95rem; margin-left:8px; }
 .hx-pill { display:inline-flex; align-items:center; gap:6px; padding:2px 10px; border-radius:999px; font-size:.78rem;
@@ -650,8 +566,31 @@ with st.sidebar:
                 '<div class="ct-side-sub">Supervision SOC du laboratoire. Aucune action réelle n\'est exécutée.</div>',
                 unsafe_allow_html=True)
     st.markdown('<div class="ct-side-h">Analyste</div>', unsafe_allow_html=True)
-    st.text_input("Identifiant de l'analyste", key="analyst", placeholder="ex. analyste.n1",
-                  help="Obligatoire pour valider, rejeter ou réentraîner : chaque décision est signée.")
+    # Connexion obligatoire pour signer une décision : l'identité vient d'un compte, pas d'un champ libre
+    if st.session_state.get("analyst"):
+        st.markdown(f'<div class="ct-status-line">Connecté : <b>{esc(st.session_state["analyst"])}</b>. '
+                    'Vos décisions sont signées de ce nom.</div>', unsafe_allow_html=True)
+        if st.button("Se déconnecter", use_container_width=True):
+            st.session_state["analyst"] = ""
+            st.rerun()
+    elif not auth.list_analysts(cfg):
+        st.markdown('<div class="ct-status-line">Aucun compte analyste. Créez-en un dans un terminal :<br>'
+                    '<code>python -m cybertron add-analyst analyste.n1</code></div>', unsafe_allow_html=True)
+    else:
+        with st.form("login", clear_on_submit=True, border=False):
+            login_name = st.text_input("Identifiant", placeholder="ex. analyste.n1")
+            login_pw = st.text_input("Mot de passe", type="password")
+            if st.form_submit_button("Se connecter", use_container_width=True):
+                try:
+                    who = auth.authenticate(cfg, login_name, login_pw)
+                except PermissionError as exc:
+                    st.error(str(exc))
+                else:
+                    if who:
+                        st.session_state["analyst"] = who
+                        st.rerun()
+                    else:
+                        st.error("Identifiant ou mot de passe incorrect.")
 
     st.markdown('<div class="ct-side-h">Flux simulé</div>', unsafe_allow_html=True)
     total = len(agent.stream_lines)
@@ -1186,7 +1125,7 @@ def main_area() -> None:
                                   except ValueError as exc:
                                       msg = str(exc)
                                       if "analyste" in msg:
-                                          msg = "Renseignez votre identifiant d'analyste dans la barre latérale."
+                                          msg = "Connectez-vous dans la barre latérale (section Analyste)."
                                       elif "Justification" in msg:
                                           msg = "Ajoutez une justification avant d'enregistrer."
                                       st.error(msg)
@@ -1269,7 +1208,7 @@ def main_area() -> None:
                       comment = st.text_input("Commentaire", placeholder="Facultatif")
                       if st.form_submit_button("Envoyer le retour"):
                           if not st.session_state["analyst"].strip():
-                              st.error("Renseignez votre identifiant d'analyste dans la barre latérale.")
+                              st.error("Connectez-vous dans la barre latérale (section Analyste).")
                           else:
                               agent.label_incident(inc["incident_id"], label, st.session_state["analyst"], comment)
                               st.toast("Retour ajouté au buffer de réentraînement.")
@@ -1285,7 +1224,7 @@ def main_area() -> None:
                   if st.form_submit_button("Ajouter l'exemple"):
                       lines = [line for line in raw.splitlines() if line.strip()]
                       if not st.session_state["analyst"].strip():
-                          st.error("Renseignez votre identifiant d'analyste dans la barre latérale.")
+                          st.error("Connectez-vous dans la barre latérale (section Analyste).")
                       elif not lines:
                           st.error("Collez au moins une ligne JSON.")
                       else:
@@ -1305,7 +1244,7 @@ def main_area() -> None:
           c1, c2, _ = st.columns([1, 1.3, 1])
           if c1.button("Réentraîner le modèle", disabled=not pending_fb or agent.detector is None, use_container_width=True):
               if not st.session_state["analyst"].strip():
-                  st.error("Renseignez votre identifiant d'analyste dans la barre latérale.")
+                  st.error("Connectez-vous dans la barre latérale (section Analyste).")
               else:
                   res = agent.retrain(st.session_state["analyst"])
                   st.toast(f"Modèle réentraîné : v{res['from_version']} → v{res['to_version']}.")
