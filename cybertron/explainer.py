@@ -69,7 +69,7 @@ class Explainer:
         llm = cfg.get("llm", {})
         self.enabled = bool(llm.get("enabled", True))
         self.url = llm.get("url", "http://127.0.0.1:11434").rstrip("/")
-        self.model = llm.get("model", "llama3.2:1b")
+        self.model = llm.get("model", "llama3.2:3b")
         self.temperature = float(llm.get("temperature", 0.2))
         self.timeout = float(llm.get("timeout_seconds", 3))
         self.max_sentences = int(llm.get("max_sentences", 3))

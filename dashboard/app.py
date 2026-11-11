@@ -571,6 +571,7 @@ with st.sidebar:
         st.markdown(f'<div class="ct-status-line">Connecté : <b>{esc(st.session_state["analyst"])}</b>. '
                     'Vos décisions sont signées de ce nom.</div>', unsafe_allow_html=True)
         if st.button("Se déconnecter", use_container_width=True):
+            auth.record_logout(store, st.session_state["analyst"])
             st.session_state["analyst"] = ""
             st.rerun()
     elif not auth.list_analysts(cfg):
@@ -582,7 +583,7 @@ with st.sidebar:
             login_pw = st.text_input("Mot de passe", type="password")
             if st.form_submit_button("Se connecter", use_container_width=True):
                 try:
-                    who = auth.authenticate(cfg, login_name, login_pw)
+                    who = auth.authenticate(cfg, login_name, login_pw, store)
                 except PermissionError as exc:
                     st.error(str(exc))
                 else:
@@ -1288,7 +1289,8 @@ def main_area() -> None:
                   "précédent : la moindre modification casse la chaîne.")
           f1, f2 = st.columns([1, 1])
           types = {"Tous les types": None, "Détections": "detection", "Mises à jour d'incident": "detection_update",
-                   "Décisions humaines": "human_decision", "Retours analyste": "feedback", "Réentraînements": "retrain"}
+                   "Décisions humaines": "human_decision", "Retours analyste": "feedback", "Réentraînements": "retrain",
+                   "Connexions": "login"}
           rtype = f1.selectbox("Type d'entrée", list(types))
           inc = f2.text_input("Incident", placeholder="ex. INC-5BC1DA8F12 (facultatif)")
           records = store.audit_records(types[rtype], inc.strip() or None)
@@ -1322,7 +1324,8 @@ def main_area() -> None:
                   st.markdown('<div class="ct-bad">Altération détectée :<br>' + "<br>".join(esc(p) for p in res["problems"][:8])
                               + "</div>", unsafe_allow_html=True)
           kinds = {"detection": "Détection", "detection_update": "Mise à jour", "human_decision": "Décision humaine",
-                   "feedback": "Retour analyste", "retrain": "Réentraînement"}
+                   "feedback": "Retour analyste", "retrain": "Réentraînement",
+                   "login": "Connexion"}
           table([{"seq": r["seq"], "ts": short_ts(r["timestamp"]), "type": kinds.get(r["record_type"], r["record_type"]),
                   "inc": r["incident_id"] or "–", "what": r["action_taken"] or r["comment"] or "",
                   "op": r["human_operator_id"] or "agent", "hash": f'<span class="ct-mono">{r["hash"][:12]}…</span>'}

@@ -46,3 +46,18 @@ def test_regles_de_creation(cfg):
     auth.add_analyst(cfg, "analyste.n3", "un-autre-mot-de-passe", replace=True)
     assert auth.authenticate(cfg, "analyste.n3", "un-autre-mot-de-passe") == "analyste.n3"
     assert auth.remove_analyst(cfg, "analyste.n3") and auth.list_analysts(cfg) == []
+
+
+def test_connexions_scellees_dans_le_journal_d_audit(cfg):
+    from cybertron.store import Store
+    store = Store(cfg["paths"]["database"], cfg["paths"]["audit_jsonl"])
+    auth.add_analyst(cfg, "analyste.n4", "un-mot-de-passe-solide")
+    assert auth.authenticate(cfg, "analyste.n4", "faux", store) is None
+    assert auth.authenticate(cfg, "analyste.n4", "un-mot-de-passe-solide", store) == "analyste.n4"
+    auth.record_logout(store, "analyste.n4")
+    logins = store.audit_records(record_type="login")
+    assert [r["decision"] for r in logins] == ["failure", "success", "logout"]
+    assert all(r["human_operator_id"] == "analyste.n4" for r in logins)
+    dump = json.dumps(logins, ensure_ascii=False)
+    assert "un-mot-de-passe-solide" not in dump and "faux" not in dump.replace("faux positif", "")
+    assert store.verify_audit()["ok"]                     # la chaîne SHA-256 reste intègre

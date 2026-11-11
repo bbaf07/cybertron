@@ -40,7 +40,7 @@ services:
   ollama-pull:
     image: ollama/ollama:latest
     profiles: [llm-setup]
-    entrypoint: ["sh", "-c", "ollama serve & sleep 3 && ollama pull llama3.2:1b"]
+    entrypoint: ["sh", "-c", "ollama serve & sleep 3 && ollama pull llama3.2:3b"]
     volumes:
       - ollama-models:/root/.ollama
 

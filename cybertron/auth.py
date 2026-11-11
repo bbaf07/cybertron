@@ -120,14 +120,23 @@ def seconds_locked(name: str) -> int:
         return int(LOCK_SECONDS - (time.monotonic() - recent[-MAX_FAILURES])) + 1
 
 
-def authenticate(cfg: dict, name: str, password: str) -> str | None:
+def _audit(store, key: str, decision: str, comment: str) -> None:
+    """Scelle la tentative de connexion dans le journal d'audit (chaîne SHA-256), si un journal est fourni."""
+    if store is not None:
+        store.append_audit("login", None, operator=key[:64] or "(vide)", decision=decision, comment=comment)
+
+
+def authenticate(cfg: dict, name: str, password: str, store=None) -> str | None:
     """Renvoie l'identifiant normalisé si le mot de passe est bon, sinon ``None``.
 
-    Lève ``PermissionError`` pendant un blocage après trop d'échecs.
+    Lève ``PermissionError`` pendant un blocage après trop d'échecs. Chaque tentative (réussie, refusée
+    ou bloquée) est scellée dans le journal d'audit quand ``store`` est fourni ; le mot de passe, lui,
+    n'y figure jamais.
     """
     key = (name or "").strip().lower()
     wait = seconds_locked(key)
     if wait:
+        _audit(store, key, "locked", f"connexion refusée : compte bloqué encore {wait} s")
         raise PermissionError(f"Trop d'échecs pour ce compte : réessayez dans {wait} s.")
     account = _load(cfg).get(key)
     # Même coût de calcul que le compte existe ou non : on ne révèle pas quels comptes existent
@@ -135,7 +144,14 @@ def authenticate(cfg: dict, name: str, password: str) -> str | None:
     if ok and account:
         with _lock:
             _failures.pop(key, None)
+        _audit(store, key, "success", "connexion réussie")
         return key
     with _lock:
         _failures.setdefault(key, []).append(time.monotonic())
+        failures = len(_failures[key])
+    _audit(store, key, "failure", f"identifiant ou mot de passe incorrect (échec {failures}/{MAX_FAILURES})")
     return None
+
+
+def record_logout(store, name: str) -> None:
+    _audit(store, (name or "").strip().lower(), "logout", "déconnexion")

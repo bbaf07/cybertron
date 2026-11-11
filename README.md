@@ -35,20 +35,27 @@ valider y sont en tête, marquées en ambre. Un clic sur un incident ouvre son d
 **Comptes analystes.** Seul un analyste connecté peut valider une quarantaine, qualifier une alerte ou
 réentraîner le modèle, et chaque décision est signée de son identifiant. Les mots de passe ne sont jamais
 stockés : seulement une empreinte PBKDF2-SHA256 salée (600 000 itérations) dans `data/analysts.json`, hors
-dépôt Git. Après 5 échecs, un compte est bloqué 5 minutes.
+dépôt Git. Après 5 échecs, un compte est bloqué 5 minutes. Chaque tentative de connexion (réussie,
+refusée ou bloquée) et chaque déconnexion est scellée dans le journal d'audit, sans le mot de passe.
 
 Le tableau de bord reprend l'identité des rapports du projet (palette teal, Cambria et Calibri, motif de
 circuits de la page de garde) en thème sombre, sur un fond animé (halos qui dérivent, grille de circuit qui
 défile) ; l'ambre signale ce qui attend une décision humaine. Lancé depuis ce dossier,
 il lit `.streamlit/config.toml` et n'écoute que sur `localhost`.
 
-Explications par LLM (facultatif) : installez [Ollama](https://ollama.com), puis `ollama pull llama3.2:1b`.
-Sans Ollama, les modèles de phrases prennent le relais automatiquement.
+Explications par LLM (facultatif) : installez [Ollama](https://ollama.com), puis `ollama pull llama3.2:3b`
+(environ 2 Go). Sans Ollama, les modèles de phrases prennent le relais automatiquement.
 
-Mesure sur la journée rejouée (24 incidents), avec Ollama 0.40 et `llama3.2:1b` sur GPU (NVIDIA RTX 5060
-portable), trois essais : **23, 21 et 24 explications rédigées par le LLM**, en 0,8 s en moyenne ; les autres
-sont rejetées par le contrôle anti-invention et remplacées par les modèles de phrases. Réponse complète :
-2,2 s au plus (cible < 5 s).
+Mesure sur la journée rejouée (24 incidents), avec Ollama 0.40 sur GPU (NVIDIA RTX 5060 portable) :
+
+| Modèle | Explications du LLM | Valeurs observées citées | Temps moyen | Réponse max |
+|---|---|---|---|---|
+| `llama3.2:1b` | 21 / 24 | 45 % | 0,6 s | 1,4 s |
+| **`llama3.2:3b`** (par défaut) | **23 / 24** | **84 %** | 1,2 s | 2,8 s |
+
+Les explications refusées par le contrôle anti-invention sont remplacées par les modèles de phrases. Le
+3B est nettement plus factuel ; il lui arrive encore de confondre le seuil avec la valeur normale. Sur un
+poste sans GPU, `llm.model: llama3.2:1b` dans `config/settings.yaml` laisse plus de marge de temps.
 
 Comment le budget de temps est tenu :
 
@@ -81,7 +88,7 @@ plupart des explications passent au secours.
 | `python -m cybertron add-analyst <nom>` | crée un compte analyste (`--replace` pour changer le mot de passe) |
 | `python -m cybertron list-analysts` / `remove-analyst <nom>` | liste ou supprime les comptes |
 | `python -m cybertron reset --yes` | efface base, journal, modèles et rapports (pas les comptes) |
-| `python -m pytest` | 42 tests unitaires et de bout en bout (lancés aussi par GitHub Actions à chaque envoi) |
+| `python -m pytest` | 43 tests unitaires et de bout en bout (lancés aussi par GitHub Actions à chaque envoi) |
 
 ## Architecture
 
@@ -190,17 +197,19 @@ Résultat : les réglages actuels des privilèges et du réseau sont confirmés 
 
 **Gain de précision : +7,7 points**, sous la cible de +10 points. Ce n'est pas une régression : la
 détection est meilleure dès le départ grâce aux réglages validés (92,3 % au lieu de 85,7 %), et le
-résultat après adaptation est le même (100 %). Il reste moins de fausses alertes à corriger, donc
-l'écart mesuré est plus petit.
+résultat après adaptation est le même (100 %). Sur cette journée, +7,7 points est d'ailleurs **le gain
+maximal possible** : partant de 92,3 %, la précision ne peut pas dépasser 100 %. La cible de +10 points ne
+peut donc être atteinte qu'en partant d'un modèle moins bon.
 
 Contrôle sur quatre autres journées jamais vues : le rappel reste à 100 % et la précision après adaptation
 vaut 92,3 %, 100 %, 96 % et 96 % (gain de +3,4 à +7,7 points).
 
 **Plusieurs journées de retours ?** Mesuré avec 1 à 4 journées de retours successives : les journées 2 et
-3 n'apportent rien (leurs fausses alertes ressemblent à celles déjà corrigées), et la 4ᵉ dégrade la
-précision (environ −3,8 points en moyenne). Elle contient une attaque manquée, qui remonte le seuil et fait
-réapparaître des fausses alertes. La boucle reste donc à une journée de retours ; recalibrer le seuil sur
-les attaques manquées demande plus de précautions.
+3 ne changent rien, et la 4ᵉ dégrade la précision (environ −3,8 points en moyenne). La cause est vérifiée :
+ce n'est pas le recalibrage du seuil sur les attaques manquées (le résultat est identique quand on
+l'interdit), mais les exemples normaux ajoutés. Le One-Class SVM réapprend toute sa frontière à chaque
+réentraînement, et ces exemples la déforment au point de faire apparaître de nouvelles fausses alertes.
+La boucle reste donc à une journée de retours.
 
 Limite à connaître : les données sont simulées par l'équipe, donc ces chiffres valent pour ce laboratoire.
 
@@ -234,7 +243,9 @@ docker run --rm --network none --entrypoint sh -v cybertron_ollama-models:/root/
 ```
 
 Sur processeur seul, Ollama génère environ 20 jetons/s dans Docker et la plupart des explications passent
-aux modèles de phrases. Avec `docker-compose.gpu.yml`, environ 130 jetons/s, comme sur le poste.
+aux modèles de phrases. Avec `docker-compose.gpu.yml`, environ 130 jetons/s, comme sur le poste. Mesure
+dans Docker avec le GPU sur la journée rejouée : 21 et 22 explications du LLM sur 24 avec `llama3.2:1b`
+(0,7 s en moyenne), 21 sur 24 avec `llama3.2:3b` (1,5 s en moyenne, réponse complète 3,3 s au plus).
 
 ## Note Windows
 

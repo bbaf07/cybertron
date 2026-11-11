@@ -60,7 +60,7 @@ incidents:
 llm:
   enabled: true
   url: http://127.0.0.1:11434   # IPv4 explicite : sous Windows, « localhost » essaie d'abord ::1 et perd environ 2 s
-  model: llama3.2:1b
+  model: llama3.2:3b         # 3B : cite 84 % des valeurs observées contre 45 % pour le 1B, et tient le budget sur GPU
   temperature: 0.2
   timeout_seconds: 3
   max_sentences: 3
