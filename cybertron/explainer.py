@@ -16,8 +16,6 @@ from __future__ import annotations
 import json
 import re
 import time
-from concurrent.futures import ThreadPoolExecutor
-from concurrent.futures import TimeoutError as FutureTimeout
 
 import requests
 
@@ -76,9 +74,6 @@ class Explainer:
         self.max_sentences = int(llm.get("max_sentences", 3))
         self.known_users = known_users if known_users is not None else set()
         self._down_until = 0.0  # évite de réessayer en boucle un LLM injoignable
-        # Le délai de requests ne borne que l'attente entre deux paquets : la requête tourne dans un fil
-        # séparé pour imposer une durée totale, et donc respecter le budget de réponse de 5 s.
-        self._pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="cybertron-llm")
 
     # ----------------------------------------------------------------- API
     def explain(self, payload: dict, budget_seconds: float | None = None) -> tuple[str, str, dict]:
@@ -95,15 +90,9 @@ class Explainer:
         prompt = self.prompt(payload)
         meta["prompt"] = prompt
         start = time.monotonic()
-        future = self._pool.submit(requests.post, f"{self.url}/api/generate", timeout=timeout, json={
-            "model": self.model, "prompt": prompt, "stream": False, "keep_alive": "30m",
-            "options": {"temperature": self.temperature, "num_predict": 160},
-        })
         try:
-            resp = future.result(timeout=timeout)
-            resp.raise_for_status()
-            text = (resp.json().get("response") or "").strip()
-        except (requests.Timeout, FutureTimeout):
+            text = self._generate(prompt, deadline=start + timeout, timeout=timeout)
+        except requests.Timeout:
             meta["latency_s"] = round(time.monotonic() - start, 3)
             return self.fallback(payload), "fallback:délai", meta
         except (requests.RequestException, ValueError) as exc:
@@ -119,6 +108,32 @@ class Explainer:
             meta["rejection"] = reason
             return self.fallback(payload), "fallback:rejetée", meta
         return text, "llm", meta
+
+    def _generate(self, prompt: str, deadline: float, timeout: float) -> str:
+        """Appel au LLM en flux, coupé net à l'échéance.
+
+        Le délai de requests ne borne que l'attente entre deux paquets. On lit donc la réponse morceau
+        par morceau et on ferme la connexion dès que l'échéance est passée : Ollama voit la déconnexion
+        et arrête la génération, ce qui libère le modèle pour l'incident suivant.
+        """
+        chunks: list[str] = []
+        with requests.post(f"{self.url}/api/generate", stream=True, timeout=(min(1.0, timeout), timeout), json={
+            "model": self.model, "prompt": prompt, "stream": True, "keep_alive": "30m",
+            "options": {"temperature": self.temperature, "num_predict": 160},
+        }) as resp:
+            resp.raise_for_status()
+            for line in resp.iter_lines(chunk_size=1):  # rend la main à chaque octet : échéance vérifiée en continu
+                if time.monotonic() > deadline:
+                    raise requests.Timeout("échéance du budget de réponse dépassée")
+                if not line:
+                    continue
+                part = json.loads(line)
+                chunks.append(part.get("response", ""))
+                if part.get("done"):
+                    break
+        if time.monotonic() > deadline:
+            raise requests.Timeout("échéance du budget de réponse dépassée")
+        return "".join(chunks).strip()
 
     def prompt(self, payload: dict) -> str:
         return (

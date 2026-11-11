@@ -1,6 +1,7 @@
 # Laboratoire CyberTron isolé (SNF-01).
-#  - Le réseau "lab" est interne : aucun conteneur n'y a accès à Internet.
-#  - Le tableau de bord est publié uniquement sur la machine hôte (127.0.0.1:8501).
+#  - CyberTron et Ollama sont sur le réseau "lab", interne : ils n'ont aucun accès à Internet.
+#  - Le relais nginx est le seul conteneur relié au réseau "ui" ; il publie le tableau de bord
+#    uniquement sur la machine hôte (127.0.0.1:8501) et ne fait que transmettre les requêtes.
 #  - Ollama est optionnel (profil "llm") ; sans lui, les modèles de phrases prennent le relais.
 #
 #   docker compose up --build                 # tableau de bord seul
@@ -16,9 +17,18 @@ services:
       - CYBERTRON_LLM_URL=http://ollama:11434
     volumes:
       - cybertron-data:/app/data
+    networks: [lab]
+
+  proxy:
+    image: nginxinc/nginx-unprivileged:alpine
+    depends_on: [cybertron]
+    volumes:
+      - ./docker/nginx.conf:/etc/nginx/conf.d/default.conf:ro
     ports:
-      - "127.0.0.1:8501:8501"
+      - "127.0.0.1:8501:8080"
     networks: [lab, ui]
+    read_only: true
+    tmpfs: [/tmp]
 
   ollama:
     image: ollama/ollama:latest

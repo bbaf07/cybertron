@@ -39,14 +39,17 @@ il lit `.streamlit/config.toml` et n'écoute que sur `localhost`.
 Explications par LLM (facultatif) : installez [Ollama](https://ollama.com), puis `ollama pull llama3.2:1b`.
 Sans Ollama, les modèles de phrases prennent le relais automatiquement.
 
-Mesure sur la journée rejouée, avec Ollama 0.40 et `llama3.2:1b` sur processeur. Sur 24 incidents :
+Mesure sur la journée rejouée, avec Ollama 0.40 et `llama3.2:1b` sur GPU (NVIDIA RTX 5060 portable).
+Sur 24 incidents :
 
-* 11 explications sont rédigées par le LLM, en 2,5 s en moyenne ;
-* 8 passent au secours parce que le LLM dépasse le temps restant ;
-* 5 sont rejetées par le contrôle anti-invention (nombre absent des faits fournis).
+* 18 explications sont rédigées par le LLM, en 1,7 s en moyenne ;
+* 3 passent au secours parce que le LLM dépasse le temps restant ;
+* 3 sont rejetées par le contrôle anti-invention (nombre absent des faits fournis).
 
-La réponse complète reste sous 5 s (4,8 s au plus) : l'appel au LLM est coupé net à la fin de son budget. Le
-premier appel charge le modèle en mémoire (jusqu'à une minute) ; il y reste ensuite 30 minutes.
+La réponse complète reste sous 5 s (3,8 s au plus). L'appel au LLM se fait en flux et la connexion est fermée
+dès que le budget est épuisé : Ollama arrête alors la génération et reste libre pour l'incident suivant. Le
+premier appel charge le modèle en mémoire (jusqu'à une minute) ; il y reste ensuite 30 minutes. Sur
+processeur seul, le modèle génère environ 7 fois moins vite et la plupart des explications passent au secours.
 
 ## Commandes
 
@@ -60,7 +63,7 @@ premier appel charge le modèle en mémoire (jusqu'à une minute) ; il y reste e
 | `python -m cybertron verify-audit` | vérifie la chaîne SHA-256 du journal d'audit |
 | `python -m cybertron report INC-…` | rapport post-incident Markdown |
 | `python -m cybertron reset --yes` | efface base, journal, modèles et rapports |
-| `python -m pytest` | 33 tests unitaires et de bout en bout (lancés aussi par GitHub Actions à chaque envoi) |
+| `python -m pytest` | 35 tests unitaires et de bout en bout (lancés aussi par GitHub Actions à chaque envoi) |
 
 ## Architecture
 
@@ -165,11 +168,27 @@ Limites à connaître :
 ```bash
 docker compose up --build                       # tableau de bord sur http://127.0.0.1:8501
 docker compose --profile llm-setup run --rm ollama-pull   # une fois : télécharge le modèle Ollama
-docker compose --profile llm up --build         # avec le LLM local
+docker compose --profile llm up --build         # avec le LLM local (processeur)
+docker compose -f docker-compose.yml -f docker-compose.gpu.yml --profile llm up --build   # LLM sur GPU NVIDIA
 ```
 
-Le réseau `lab` est interne (sans accès à Internet) et le tableau de bord n'est publié que sur la machine
-hôte.
+Architecture réseau, vérifiée avec Docker Desktop 4.99 :
+
+* CyberTron et Ollama sont seuls sur le réseau `lab`, interne : ils n'ont **aucun accès à Internet** ;
+* un relais nginx sans privilèges (`docker/nginx.conf`) est le seul conteneur relié au réseau publié ; il
+  transmet le tableau de bord, WebSocket compris, sur `127.0.0.1:8501` et nulle part ailleurs ;
+* les conteneurs CyberTron et nginx tournent sans privilèges, et le relais est en lecture seule.
+
+Si le modèle est déjà installé sur le poste, il peut être copié dans le volume au lieu d'être retéléchargé
+(PowerShell) :
+
+```bash
+docker run --rm --network none --entrypoint sh -v cybertron_ollama-models:/root/.ollama -v "$env:USERPROFILE\.ollama\models:/src:ro" ollama/ollama -c "mkdir -p /root/.ollama/models && cp -r /src/. /root/.ollama/models/"
+```
+
+Sur processeur seul, Ollama génère environ 20 jetons/s dans Docker et la plupart des explications passent
+aux modèles de phrases. Avec `docker-compose.gpu.yml`, environ 130 jetons/s : 5 explications LLM sur 5 au
+test, en 1 s environ.
 
 ## Note Windows
 

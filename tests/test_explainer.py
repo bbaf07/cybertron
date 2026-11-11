@@ -42,3 +42,58 @@ def test_llm_desactive(cfg):
     cfg["llm"]["enabled"] = False
     _, mode, _ = Explainer(cfg).explain(PAYLOAD)
     assert mode == "fallback:désactivé"
+
+
+# --------------------------------------------------------------------------- faux serveur LLM local
+import json  # noqa: E402
+import threading  # noqa: E402
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer  # noqa: E402
+
+
+def _fake_llm(chunks: list[str], delay: float):
+    """Serveur Ollama minimal qui renvoie ``chunks`` en flux, un toutes les ``delay`` secondes."""
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):  # noqa: N802
+            self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson")
+            self.end_headers()
+            try:
+                for i, c in enumerate(chunks):
+                    time.sleep(delay)
+                    self.wfile.write((json.dumps({"response": c, "done": i == len(chunks) - 1}) + "\n").encode())
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # le client a coupé à l'échéance : c'est le comportement attendu
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def test_llm_coupe_net_a_l_echeance(cfg):
+    server = _fake_llm(["mot "] * 40, delay=0.2)  # 8 s de génération au total
+    try:
+        ex = Explainer(cfg)
+        ex.url = f"http://127.0.0.1:{server.server_port}"
+        start = time.monotonic()
+        _, mode, _ = ex.explain(PAYLOAD, budget_seconds=1.0)
+        assert mode == "fallback:délai"
+        assert time.monotonic() - start < 1.6     # le budget est tenu, malgré un serveur qui parle encore
+    finally:
+        server.shutdown()
+
+
+def test_llm_reponse_rapide_acceptee(cfg):
+    server = _fake_llm(["L'IP 198.51.100.7 ", "a fait 12 échecs en 60 s. ", "Elle a été bloquée."], delay=0.05)
+    try:
+        ex = Explainer(cfg, known_users={"alice"})
+        ex.url = f"http://127.0.0.1:{server.server_port}"
+        text, mode, meta = ex.explain(PAYLOAD, budget_seconds=3.0)
+        assert mode == "llm", meta
+        assert "198.51.100.7" in text and "12" in text
+    finally:
+        server.shutdown()

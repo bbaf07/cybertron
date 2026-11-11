@@ -1,0 +1,15 @@
+# Option GPU NVIDIA pour Ollama (Docker Desktop + WSL2, pilote NVIDIA récent).
+# Sur processeur seul, le modèle 1B génère environ 20 jetons/s : la plupart des explications
+# dépassent alors le budget de 3 s et passent aux modèles de phrases. Avec le GPU, environ 150 jetons/s.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml --profile llm up --build
+
+services:
+  ollama:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
