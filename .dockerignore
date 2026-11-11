@@ -1,0 +1,9 @@
+# Ne jamais envoyer au moteur Docker l'environnement local ni les données générées
+.venv/
+data/
+.git/
+.github/
+.pytest_cache/
+**/__pycache__/
+*.pyc
+design/
