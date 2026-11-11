@@ -1,6 +1,8 @@
 # CyberTron (P2027-4) — prototype
 
-Logiciel de cybersécurité **de laboratoire** piloté par un agent IA. ECE Paris, Master 1, groupe G2.4.
+[![Tests](https://github.com/bbaf07/cybertron/actions/workflows/tests.yml/badge.svg)](https://github.com/bbaf07/cybertron/actions/workflows/tests.yml)
+
+Logiciel de cybersécurité **de laboratoire** piloté par un agent IA. ECE Paris, Master 1, groupe G4.
 
 L'agent détecte les attaques (signatures + machine learning), choisit le playbook de réponse dans une table
 fixe, explique sa décision en français (LLM local Ollama ou modèles de phrases de secours) et s'améliore
@@ -58,7 +60,7 @@ premier appel charge le modèle en mémoire (jusqu'à une minute) ; il y reste e
 | `python -m cybertron verify-audit` | vérifie la chaîne SHA-256 du journal d'audit |
 | `python -m cybertron report INC-…` | rapport post-incident Markdown |
 | `python -m cybertron reset --yes` | efface base, journal, modèles et rapports |
-| `python -m pytest` | 32 tests unitaires et de bout en bout |
+| `python -m pytest` | 33 tests unitaires et de bout en bout (lancés aussi par GitHub Actions à chaque envoi) |
 
 ## Architecture
 

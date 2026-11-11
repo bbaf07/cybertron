@@ -1,0 +1,50 @@
+# Tests automatiques de CyberTron : à chaque envoi sur GitHub et à chaque pull request.
+# Aucun secret, aucun accès réseau sortant hors installation des dépendances ; le LLM n'est pas
+# disponible ici, donc les explications passent par les modèles de phrases (comportement testé).
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Tests et démonstration (Python 3.12)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+
+      - name: Installer Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Installer les dépendances
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Lancer les 33 tests
+        run: python -m pytest -q
+
+      - name: Vérifier que le tableau de bord se compile
+        run: python -m py_compile dashboard/app.py
+
+      - name: Démonstration complète (simulation, entraînement, mesure, adaptation)
+        run: python -m cybertron demo
+
+      - name: Vérifier l'intégrité du journal d'audit
+        run: python -m cybertron verify-audit
