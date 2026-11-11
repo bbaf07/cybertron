@@ -37,7 +37,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
 
-      - name: Lancer les 33 tests
+      - name: Lancer les tests
         run: python -m pytest -q
 
       - name: Vérifier que le tableau de bord se compile
