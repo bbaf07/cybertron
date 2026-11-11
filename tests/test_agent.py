@@ -1,0 +1,122 @@
+"""Tests de bout en bout : détection, playbooks, supervision humaine, adaptation."""
+
+import copy
+
+import pytest
+from conftest import line, ts
+
+from cybertron.agent import CyberTronAgent
+from cybertron.pipeline import evaluate, simulated_review, train
+from cybertron.playbooks import AUTO_EXECUTED, ESCALATED, EXECUTED, PENDING, REJECTED
+from cybertron.store import Store
+
+
+@pytest.fixture(scope="module")
+def detector(lab_data, tmp_path_factory):
+    from cybertron.config import load_config
+    d = tmp_path_factory.mktemp("models")
+    cfg = load_config(overrides={"paths": {"models_dir": str(d)}})
+    return train(cfg, lab_data["train"], save=False)
+
+
+@pytest.fixture
+def agent(cfg, detector):
+    return CyberTronAgent(cfg, store=Store(cfg["paths"]["database"], cfg["paths"]["audit_jsonl"]),
+                          detector=copy.deepcopy(detector))
+
+
+def brute_force_lines(ip="198.51.100.66", n=12):
+    return [line(type="auth", timestamp=ts(i * 2), user="alice", src_ip=ip, status="failure") for i in range(n)]
+
+
+def abuse_lines(user="carol", n=15):
+    return [line(type="privilege", timestamp=ts(i * 40), user=user, command="sudo cat /etc/shadow",
+                 required_level="root", granted=i % 2 == 0) for i in range(n)]
+
+
+def test_force_brute_alerte_et_blocage_en_moins_de_5s(agent):
+    created = agent.ingest_lines(brute_force_lines())
+    assert len(created) == 1                                   # une seule alerte (regroupement)
+    inc = created[0]
+    assert inc["attack_type"] == "brute_force" and inc["playbook"] == "PB-ALERT-BLOCK"
+    assert inc["status"] == AUTO_EXECUTED and inc["latency_ms"] < 5000
+    assert agent.store.blocked_ips()[0]["ip"] == "198.51.100.66"
+    stored = agent.store.get_incident(inc["incident_id"])
+    assert stored["event_count"] > 1
+    assert "R-BF-01" in stored["trigger"]                     # la signature confirme l'incident
+    assert inc["explanation"] and inc["explanation_mode"].startswith("fallback")
+
+
+def test_succes_apres_rafale_passe_en_critique(agent):
+    lines = brute_force_lines(ip="198.51.100.77", n=8)
+    lines.append(line(type="auth", timestamp=ts(17), user="alice", src_ip="198.51.100.77", status="success"))
+    inc = agent.ingest_lines(lines)[0]
+    stored = agent.store.get_incident(inc["incident_id"])
+    assert "R-BF-02" in stored["trigger"] and stored["severity"] == "Critique"
+    assert agent.store.audit_records(record_type="detection_update")
+
+
+def test_abus_de_privileges_verrouille_en_attente_humaine(agent):
+    inc = agent.ingest_lines(abuse_lines())[0]
+    assert inc["attack_type"] == "privilege_abuse" and inc["status"] == PENDING
+    assert agent.store.quarantined_accounts() == []           # rien n'est exécuté sans humain
+
+
+def test_validation_humaine_approve_reject_escalate(agent):
+    ids = [agent.ingest_lines(abuse_lines(user=u))[0]["incident_id"] for u in ("carol", "david", "emma")]
+    with pytest.raises(ValueError):
+        agent.human_decision(ids[0], "approve", "analyste.n1", "  ")          # justification obligatoire
+    assert agent.human_decision(ids[0], "approve", "analyste.n1", "commandes sensibles")["status"] == EXECUTED
+    assert agent.store.quarantined_accounts()[0]["user"] == "carol"
+    assert agent.human_decision(ids[1], "reject", "analyste.n1", "maintenance prévue")["status"] == REJECTED
+    assert any(f["label"] == "false_positive" for f in agent.store.pending_feedback())
+    assert agent.human_decision(ids[2], "escalate", "analyste.n2", "à confirmer")["status"] == ESCALATED
+    with pytest.raises(ValueError):
+        agent.human_decision(ids[0], "reject", "analyste.n1", "trop tard")      # déjà décidé
+    decisions = agent.store.audit_records(record_type="human_decision")
+    assert [d["human_operator_id"] for d in decisions] == ["analyste.n1", "analyste.n1", "analyste.n2"]
+    assert agent.store.verify_audit()["ok"]
+
+
+def test_trafic_anormal_escalade_avec_ticket(agent):
+    lines = [line(type="network", timestamp=ts(i * 15), src_ip="10.0.1.13", dst_ip="203.0.113.9", dst_port=443,
+                  bytes_out=30_000_000, requests=10) for i in range(6)]
+    inc = agent.ingest_lines(lines)[0]
+    assert inc["attack_type"] == "abnormal_traffic" and inc["playbook"] == "PB-ESCALATE"
+    assert agent.store.tickets()[0]["incident_id"] == inc["incident_id"]
+
+
+def test_journal_audit_trace_chaque_detection(agent):
+    agent.ingest_lines(brute_force_lines())
+    rec = agent.store.audit_records(record_type="detection")[0]
+    assert rec["raw_log_snapshot"]["user"] == "alice"
+    # la rafale peut être repérée par le ML avant que la signature R-BF-01 n'atteigne son seuil
+    assert rec["detection_metadata"]["trigger"] in ("R-BF-01", "One-Class SVM")
+    assert rec["detection_metadata"]["confidence"] > 0
+    assert rec["action_proposed"] and rec["action_taken"] and rec["llm_explanation"]
+
+
+def test_retour_analyste_puis_reentrainement(agent, cfg):
+    inc = agent.ingest_lines(abuse_lines())[0]
+    agent.label_incident(inc["incident_id"], "false_positive", "analyste.n1", "test")
+    res = agent.retrain("analyste.n1")
+    assert res["to_version"] == res["from_version"] + 1 and res["examples_used"] >= 1
+    assert agent.store.pending_feedback() == []
+
+
+def test_objectifs_de_performance(cfg, detector, lab_data):
+    """Rappel ≥ 90 %, faux positifs ≤ 10 %, réponse < 5 s, gain de précision ≥ +10 points."""
+    before = evaluate(cfg, detector, lab_data["test"])
+    assert before["recall"] >= 0.90
+    assert before["false_positive_rate"] <= 0.10
+    assert before["latency_ms_max"] < 5000
+
+    review = simulated_review(cfg, detector, lab_data["feedback"])
+    adapted = copy.deepcopy(detector)
+    for source, vectors in review["normals"].items():
+        for v in vectors:
+            adapted.add_feedback(source, v, is_attack=False)
+    adapted.retrain()
+    after = evaluate(cfg, adapted, lab_data["test"])
+    assert after["recall"] >= 0.90
+    assert (after["precision"] - before["precision"]) * 100 >= 10

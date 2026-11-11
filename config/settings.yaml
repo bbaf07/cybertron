@@ -1,0 +1,75 @@
+# =============================================================================
+# CyberTron (P2027-4) - Configuration du prototype
+# Tous les seuils sont réglables ici, sans toucher au code (doc. technique §5.1).
+# =============================================================================
+
+lab:
+  # SNF-01 : le logiciel refuse de démarrer si ce mode n'est pas "lab".
+  # Aucune action réelle n'est exécutée : blocages, quarantaines et tickets sont simulés.
+  mode: lab
+  # Hôtes autorisés pour le LLM local (SNF-03 : 100 % hors ligne).
+  allowed_llm_hosts: [localhost, 127.0.0.1, ollama]
+
+paths:
+  data_dir: data
+  database: data/cybertron.db
+  audit_jsonl: data/audit_log.jsonl
+  models_dir: data/models
+  reports_dir: data/reports
+
+# -----------------------------------------------------------------------------
+# Module 1 : signatures déterministes
+# -----------------------------------------------------------------------------
+signatures:
+  R-BF-01:            # Force brute : trop d'échecs d'authentification en 60 s
+    enabled: true
+    failed_logins_60s: 5
+  R-BF-02:            # Succès juste après une série d'échecs (5 min)
+    enabled: true
+    min_failures_before_success: 3
+
+# -----------------------------------------------------------------------------
+# Module 2 : détection d'anomalies (appris uniquement sur le comportement normal)
+# -----------------------------------------------------------------------------
+ml:
+  # ocsvm (One-Class SVM, défaut) ou isolation_forest (comparaison)
+  algorithm: ocsvm
+  nu: 0.01                 # One-Class SVM : part maximale d'exemples hors frontière
+  gamma:                   # One-Class SVM : largeur du noyau RBF, par source
+    auth: 0.05             # frontière plus lisse : peu de valeurs distinctes en connexion
+    privilege: scale
+    network: scale
+  n_estimators: 200        # Isolation Forest
+  if_quantile: 0.005       # Isolation Forest : quantile des scores d'apprentissage
+  random_state: 42
+
+# -----------------------------------------------------------------------------
+# Regroupement des détections en incidents (une alerte par entité et par type)
+# -----------------------------------------------------------------------------
+incidents:
+  cooldown_seconds: 600
+
+# -----------------------------------------------------------------------------
+# Module 3 : explication (LLM local + modèles de phrases de secours)
+# -----------------------------------------------------------------------------
+llm:
+  enabled: true
+  url: http://localhost:11434
+  model: llama3.2:1b
+  temperature: 0.2
+  timeout_seconds: 3
+  max_sentences: 3
+
+# -----------------------------------------------------------------------------
+# Exigences de performance (doc. technique §3.1)
+# -----------------------------------------------------------------------------
+sla:
+  response_time_seconds: 5
+  target_recall: 0.90
+  target_false_positive_rate: 0.10
+  target_adaptation_gain_points: 10
+
+# Heures ouvrées utilisées pour la variable off_hours_privilege (heure UTC).
+business_hours:
+  start: 7
+  end: 19

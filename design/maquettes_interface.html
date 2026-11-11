@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CyberTron – Maquettes</title>
+<style>
+:root{
+  --bg:#041416; --bg2:#06191C; --surf:#0A2427; --surf2:#0F2F33; --line:#16424A;
+  --teal:#6FD6CC; --mint:#5EC8C0; --head:#005157; --ink:#D6ECE9; --mute:#7FA9A5;
+  --human:#F5A524; --crit:#F87171; --high:#FB923C; --mid:#FACC15; --low:#94A3B8; --ok:#34D399;
+  --serif:Cambria, Georgia, serif; --sans:Calibri, "Segoe UI", sans-serif; --mono:Consolas,"Cascadia Mono",monospace;
+}
+*{box-sizing:border-box} html,body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans)}
+button{font-family:inherit}
+/* ---- sélecteur de maquette ---- */
+.pick{position:sticky;top:0;z-index:50;display:flex;gap:8px;align-items:center;padding:10px 16px;background:#020d0f;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.pick strong{font-family:var(--serif);font-size:1.05rem;margin-right:10px;color:#fff}
+.pick button{background:transparent;border:1px solid var(--line);color:var(--mute);padding:7px 14px;border-radius:999px;cursor:pointer;font-size:.92rem}
+.pick button[aria-selected=true]{background:var(--teal);border-color:var(--teal);color:#032a2d;font-weight:700}
+.pick .note{margin-left:auto;color:var(--mute);font-size:.85rem}
+.mk{display:none;min-height:calc(100vh - 52px)} .mk.on{display:block}
+.chip{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:999px;font-size:.76rem;font-weight:700;border:1px solid currentColor}
+.dot{width:8px;height:8px;border-radius:50%;background:currentColor;display:inline-block}
+.live .dot{animation:pulse 1.4s infinite}
+@keyframes pulse{50%{opacity:.25}}
+@keyframes dash{to{stroke-dashoffset:-40}}
+@keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* ===================== A · SALLE DE CONTRÔLE ===================== */
+.a-wrap{display:grid;grid-template-columns:64px 320px 1fr 340px;grid-template-rows:56px auto 1fr 190px;height:calc(100vh - 52px);min-height:760px}
+.a-rail{grid-row:1/5;background:#020d0f;border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;padding-top:12px;gap:10px}
+.a-rail .logo{width:38px;height:38px;border-radius:10px;background:linear-gradient(135deg,var(--teal),var(--head));display:grid;place-items:center;font-family:var(--serif);font-weight:700;color:#032a2d;margin-bottom:12px}
+.a-rail i{width:40px;height:40px;border-radius:10px;display:grid;place-items:center;color:var(--mute);font-style:normal;font-size:1.1rem;position:relative}
+.a-rail i.on{background:var(--surf2);color:var(--teal)} .a-rail i.on::before{content:"";position:absolute;left:-12px;top:8px;bottom:8px;width:3px;border-radius:2px;background:var(--teal)}
+.a-rail i b{position:absolute;top:2px;right:2px;background:var(--human);color:#000;font-size:.62rem;border-radius:8px;padding:0 4px}
+.a-top{grid-column:2/5;display:flex;align-items:center;gap:16px;padding:0 20px;border-bottom:1px solid var(--line);background:var(--bg2)}
+.a-top h1{font-family:var(--serif);font-size:1.25rem;margin:0;color:#fff;font-weight:700}
+.a-top h1 span{color:var(--mute);font-family:var(--sans);font-weight:400;font-size:.95rem;margin-left:8px}
+.a-prog{flex:1;max-width:420px;height:6px;border-radius:3px;background:var(--surf2);overflow:hidden;margin-left:auto}
+.a-prog i{display:block;height:100%;width:58%;background:linear-gradient(90deg,var(--head),var(--teal))}
+.a-clock{font-family:var(--mono);color:var(--teal);font-size:.95rem}
+.a-kpis{grid-column:2/5;display:grid;grid-template-columns:repeat(5,1fr);border-bottom:1px solid var(--line)}
+.a-kpi{padding:12px 20px;border-right:1px solid var(--line)} .a-kpi:last-child{border-right:0}
+.a-kpi small{color:var(--mute);font-size:.8rem;display:block}
+.a-kpi b{font-family:var(--serif);font-size:1.7rem;color:#fff} .a-kpi em{font-style:normal;font-size:.8rem;margin-left:6px;color:var(--ok)}
+.a-kpi.h b{color:var(--human)}
+.a-queue{grid-row:3/5;border-right:1px solid var(--line);overflow:auto;background:var(--bg2)}
+.a-queue h3,.a-side h3,.a-map h3,.a-log h3{font-family:var(--serif);font-size:.98rem;margin:0;padding:12px 16px;color:var(--teal);display:flex;justify-content:space-between;align-items:center}
+.a-queue h3 small,.a-map h3 small{font-family:var(--sans);color:var(--mute);font-weight:400}
+.a-item{display:grid;grid-template-columns:4px 1fr auto;gap:10px;padding:10px 16px 10px 0;border-top:1px solid var(--line);cursor:pointer}
+.a-item>i{border-radius:0 3px 3px 0}
+.a-item.sel{background:var(--surf2)}
+.a-item b{display:block;font-size:.93rem;color:#fff;font-weight:600}
+.a-item span{font-size:.8rem;color:var(--mute)} .a-item code{font-family:var(--mono);font-size:.78rem;color:var(--teal)}
+.a-item time{font-family:var(--mono);font-size:.75rem;color:var(--mute)}
+.a-queue{grid-column:2} .a-map{grid-column:3;grid-row:3} .a-side{grid-column:4} .a-log{grid-row:4}
+.a-map{position:relative;overflow:hidden;background:radial-gradient(ellipse at 60% 50%,#0b3236 0%,var(--bg) 70%)}
+.a-map svg{width:100%;height:calc(100% - 44px)}
+.flow{fill:none;stroke-width:1.6;stroke-dasharray:6 6;animation:dash 1.2s linear infinite}
+.a-side{grid-row:3/5;border-left:1px solid var(--line);background:var(--bg2);overflow:auto}
+.a-det{padding:0 16px 16px}
+.a-det .ttl{font-family:var(--serif);font-size:1.15rem;color:#fff;margin:2px 0 8px}
+.a-det dl{display:grid;grid-template-columns:auto 1fr;gap:5px 12px;margin:10px 0;font-size:.86rem}
+.a-det dt{color:var(--mute)} .a-det dd{margin:0;font-family:var(--mono);color:var(--ink);font-size:.82rem}
+.a-why{background:var(--surf);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:.88rem;line-height:1.45}
+.a-acts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.btn{border:0;border-radius:8px;padding:10px;font-weight:700;cursor:pointer;font-size:.9rem}
+.btn.ok{background:var(--teal);color:#032a2d} .btn.no{background:transparent;border:1px solid var(--line);color:var(--ink)}
+.btn.esc{grid-column:1/3;background:transparent;border:1px solid var(--human);color:var(--human)}
+.a-log{grid-column:3/4;border-top:1px solid var(--line);background:#020d0f;overflow:hidden}
+.a-log pre{margin:0;padding:0 16px;font-family:var(--mono);font-size:.78rem;line-height:1.6;color:#8fb9b4;height:140px;overflow:hidden}
+.a-log pre span{display:block;animation:rise .4s both}
+.a-log .w{color:var(--high)} .a-log .c{color:var(--crit)} .a-log .t{color:var(--teal)}
+
+/* ===================== B · DOSSIER D'ENQUÊTE ===================== */
+.b-wrap{max-width:1320px;margin:0 auto;padding:22px 24px 40px}
+.b-tabs{display:flex;gap:6px;overflow:auto;padding-bottom:4px;border-bottom:1px solid var(--line)}
+.b-tab{flex:none;padding:9px 14px 11px;border-radius:10px 10px 0 0;color:var(--mute);font-size:.88rem;border:1px solid transparent;border-bottom:0;position:relative;top:1px;cursor:pointer}
+.b-tab.on{background:var(--surf);border-color:var(--line);color:#fff}
+.b-tab .dot{margin-right:6px}
+.b-head{display:flex;gap:24px;align-items:flex-end;padding:26px 0 18px;flex-wrap:wrap}
+.b-head h2{font-family:var(--serif);font-size:2.3rem;line-height:1.1;margin:0;color:#fff;font-weight:700;max-width:20ch}
+.b-head p{margin:8px 0 0;color:var(--mute);font-size:1rem}
+.b-head .right{margin-left:auto;text-align:right}
+.b-head .right code{font-family:var(--mono);color:var(--teal);font-size:.95rem}
+.b-sevbig{font-family:var(--serif);font-size:1.1rem;color:var(--crit);display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:6px}
+/* chaîne de traitement */
+.b-chain{display:grid;grid-template-columns:repeat(7,1fr);gap:0;margin:6px 0 26px;counter-reset:s}
+.b-step{position:relative;padding:14px 10px 0 0;font-size:.85rem;color:var(--mute)}
+.b-step::before{content:"";position:absolute;top:0;left:0;right:0;height:4px;background:var(--line)}
+.b-step.done::before{background:var(--teal)}
+.b-step.now::before{background:linear-gradient(90deg,var(--teal),var(--human))}
+.b-step b{display:block;color:var(--ink);font-size:.92rem;margin-bottom:2px}
+.b-step.done b{color:var(--teal)} .b-step.now b{color:var(--human)}
+.b-step small{font-family:var(--mono);font-size:.74rem}
+.b-grid{display:grid;grid-template-columns:1.05fr 1fr;gap:22px}
+.b-card{background:var(--surf);border:1px solid var(--line);border-radius:14px;padding:18px 20px}
+.b-card h4{font-family:var(--serif);font-size:1.08rem;color:var(--teal);margin:0 0 12px}
+.b-tl{list-style:none;margin:0;padding:0;position:relative}
+.b-tl::before{content:"";position:absolute;left:62px;top:6px;bottom:6px;width:2px;background:var(--line)}
+.b-tl li{display:grid;grid-template-columns:52px 22px 1fr;gap:0 10px;padding:6px 0;font-size:.9rem;align-items:start}
+.b-tl time{font-family:var(--mono);font-size:.78rem;color:var(--mute);padding-top:2px;text-align:right}
+.b-tl i{width:12px;height:12px;border-radius:50%;border:2px solid var(--low);background:var(--bg);margin:3px 0 0 3px;position:relative;z-index:1}
+.b-tl li.f i{border-color:var(--crit)} .b-tl li.s i{border-color:var(--high);background:var(--high)} .b-tl li.d i{border-color:var(--teal);background:var(--teal)}
+.b-tl code{font-family:var(--mono);font-size:.8rem;color:var(--teal)}
+.b-burst{display:flex;gap:3px;margin:6px 0 2px 84px}
+.b-burst span{width:9px;height:22px;border-radius:2px;background:var(--crit);opacity:.85}
+.b-expl{font-size:1.02rem;line-height:1.6}
+.b-expl mark{background:rgba(111,214,204,.14);color:#fff;border-bottom:1px dashed var(--teal);padding:0 2px}
+.b-checks{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 4px}
+.b-checks span{font-size:.78rem;color:var(--ok);border:1px solid rgba(52,211,153,.4);border-radius:6px;padding:3px 8px}
+.b-pb{list-style:none;padding:0;margin:0;counter-reset:p}
+.b-pb li{counter-increment:p;display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:.92rem}
+.b-pb li::before{content:counter(p);flex:none;width:22px;height:22px;border-radius:50%;background:var(--surf2);color:var(--teal);font-size:.78rem;display:grid;place-items:center;font-weight:700}
+.b-pb li em{margin-left:auto;font-style:normal;font-size:.76rem;color:var(--mute)}
+.b-dec{margin-top:22px;background:linear-gradient(180deg,rgba(245,165,36,.08),transparent);border:1px solid rgba(245,165,36,.45);border-radius:14px;padding:18px 20px}
+.b-dec h4{color:var(--human)}
+.b-dec textarea{width:100%;min-height:70px;background:var(--bg);border:1px solid var(--line);border-radius:8px;color:var(--ink);padding:10px;font-family:inherit;font-size:.95rem;resize:vertical}
+.b-dec .row{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap}
+.b-dec .btn{padding:11px 18px}
+
+/* ===================== C · OBSERVATOIRE ===================== */
+.c-wrap{max-width:1360px;margin:0 auto;padding:22px 24px 40px}
+.c-hero{display:grid;grid-template-columns:1fr 300px;gap:22px;align-items:stretch}
+.c-panel{background:var(--surf);border:1px solid var(--line);border-radius:14px;padding:16px 18px;position:relative}
+.c-panel h4{font-family:var(--serif);font-size:1.05rem;color:var(--teal);margin:0 0 4px}
+.c-panel p.s{margin:0 0 10px;color:var(--mute);font-size:.86rem}
+.c-legend{display:flex;gap:16px;font-size:.8rem;color:var(--mute);margin-top:6px;flex-wrap:wrap}
+.c-legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+.c-big{display:flex;flex-direction:column;gap:14px}
+.c-stat{background:var(--surf);border:1px solid var(--line);border-radius:14px;padding:14px 18px}
+.c-stat small{color:var(--mute);font-size:.82rem}
+.c-stat .ba{display:flex;align-items:baseline;gap:10px;margin-top:4px}
+.c-stat .ba s{color:var(--mute);font-family:var(--serif);font-size:1.1rem}
+.c-stat .ba b{font-family:var(--serif);font-size:2rem;color:#fff}
+.c-stat .ba em{font-style:normal;color:var(--ok);font-size:.85rem;margin-left:auto}
+.c-row{display:grid;grid-template-columns:1.3fr 1fr;gap:22px;margin-top:22px}
+.hm{display:grid;grid-template-columns:70px repeat(24,1fr);gap:3px;font-size:.72rem;color:var(--mute);align-items:center}
+.hm b{font-weight:400;text-align:right;padding-right:6px}
+.hm span{aspect-ratio:1;border-radius:3px}
+.hm .hx{text-align:center}
+.top{list-style:none;margin:0;padding:0}
+.top li{display:grid;grid-template-columns:130px 1fr 40px;gap:10px;align-items:center;padding:7px 0;font-size:.86rem;border-top:1px solid var(--line)}
+.top code{font-family:var(--mono);color:var(--ink);font-size:.8rem}
+.top .bar{height:8px;border-radius:4px;background:var(--surf2);overflow:hidden}
+.top .bar i{display:block;height:100%;border-radius:4px}
+.top b{text-align:right;font-family:var(--mono);font-weight:400}
+
+/* phone */
+@media (max-width:900px){
+  .a-wrap{grid-template-columns:1fr;grid-template-rows:auto;height:auto}
+  .a-rail{display:none} .a-top,.a-kpis,.a-log{grid-column:1} .a-kpis{grid-template-columns:repeat(2,1fr)}
+  .a-queue,.a-side,.a-map,.a-log{grid-row:auto;grid-column:1} .a-map{height:340px}
+  .b-grid,.c-hero,.c-row{grid-template-columns:1fr} .b-chain{grid-template-columns:repeat(2,1fr);row-gap:14px}
+  .b-head h2{font-size:1.7rem}
+}
+</style>
+</head>
+<body>
+
+<nav class="pick" role="tablist">
+  <strong>Maquettes CyberTron</strong>
+  <button role="tab" aria-selected="true" data-k="a">A · Salle de contrôle</button>
+  <button role="tab" aria-selected="false" data-k="b">B · Dossier d'enquête</button>
+  <button role="tab" aria-selected="false" data-k="c">C · Observatoire</button>
+  <span class="note">Données de démonstration issues du labo</span>
+</nav>
+
+<!-- ======================= A ======================= -->
+<section class="mk on" id="mk-a">
+<div class="a-wrap">
+  <aside class="a-rail">
+    <div class="logo">C</div>
+    <i class="on" title="Alertes">◉</i>
+    <i title="Validation">✓<b>3</b></i>
+    <i title="Adaptation">◭</i>
+    <i title="Audit">⛓</i>
+  </aside>
+
+  <header class="a-top">
+    <h1>CyberTron<span>Salle de contrôle</span></h1>
+    <span class="chip live" style="color:var(--ok)"><i class="dot"></i>En direct · 160 lignes/s</span>
+    <div class="a-prog" title="Journée rejouée : 58 %"><i></i></div>
+    <span class="a-clock" id="aclock">14:32:07</span>
+  </header>
+
+  <div class="a-kpis">
+    <div class="a-kpi"><small>Incidents ouverts</small><b>14</b></div>
+    <div class="a-kpi h"><small>À valider par un humain</small><b>3</b></div>
+    <div class="a-kpi"><small>Rappel</small><b>100 %</b></div>
+    <div class="a-kpi"><small>Faux positifs</small><b>0,15 %</b><em>▼ 1,07 pt</em></div>
+    <div class="a-kpi"><small>Latence de détection</small><b>10 ms</b></div>
+  </div>
+
+  <div class="a-queue">
+    <h3>File d'incidents <small>tri : gravité</small></h3>
+    <div class="a-item sel"><i style="background:var(--crit)"></i><div><b>Force brute réussie</b><span>admin · <code>203.0.113.45</code></span></div><time>14:31</time></div>
+    <div class="a-item"><i style="background:var(--crit)"></i><div><b>Connexion après 7 échecs</b><span>j.martin · <code>198.51.100.23</code></span></div><time>14:28</time></div>
+    <div class="a-item"><i style="background:var(--high)"></i><div><b>Rafale d'échecs SSH</b><span>root · <code>203.0.113.77</code></span></div><time>14:22</time></div>
+    <div class="a-item"><i style="background:var(--high)"></i><div><b>Anomalie ML · auth</b><span>score −0,42 · <code>192.0.2.14</code></span></div><time>14:15</time></div>
+    <div class="a-item"><i style="background:var(--mid)"></i><div><b>Volume web inhabituel</b><span>/login · <code>198.51.100.9</code></span></div><time>14:03</time></div>
+    <div class="a-item"><i style="background:var(--mid)"></i><div><b>Anomalie ML · firewall</b><span>score −0,18 · <code>192.0.2.61</code></span></div><time>13:51</time></div>
+    <div class="a-item"><i style="background:var(--low)"></i><div><b>Port inhabituel</b><span>tcp/8443 · <code>10.0.4.12</code></span></div><time>13:40</time></div>
+  </div>
+
+  <div class="a-map">
+    <h3>Flux observés <small>externe → interne, dernière minute</small></h3>
+    <svg viewBox="0 0 800 420" preserveAspectRatio="xMidYMid meet" aria-label="Carte des flux">
+      <defs>
+        <pattern id="g" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" fill="none" stroke="#0f3a40" stroke-width="1"/></pattern>
+      </defs>
+      <rect width="800" height="420" fill="url(#g)" opacity=".6"/>
+      <text x="60" y="30" fill="#7FA9A5" font-size="12">Sources externes</text>
+      <text x="640" y="30" fill="#7FA9A5" font-size="12">Actifs internes</text>
+      <g id="flows"></g>
+    </svg>
+  </div>
+
+  <aside class="a-side">
+    <h3>Incident sélectionné</h3>
+    <div class="a-det">
+      <span class="chip" style="color:var(--crit)">Critique</span>
+      <span class="chip" style="color:var(--human);margin-left:4px">À valider</span>
+      <div class="ttl">Force brute réussie sur admin</div>
+      <dl>
+        <dt>Ticket</dt><dd>TCK-69CE352E</dd>
+        <dt>Règle</dt><dd>R-BF-02</dd>
+        <dt>Source</dt><dd>203.0.113.45</dd>
+        <dt>Cible</dt><dd>srv-auth-01</dd>
+        <dt>Échecs</dt><dd>12 en 48 s</dd>
+        <dt>Score ML</dt><dd>−0,57 (seuil −0,03)</dd>
+      </dl>
+      <div class="a-why">L'adresse <b>203.0.113.45</b> a échoué 12 fois en 48 s sur le compte <b>admin</b>, puis s'est connectée. Le playbook propose de bloquer l'IP et de réinitialiser le mot de passe.</div>
+      <div class="a-acts">
+        <button class="btn ok">Approuver</button>
+        <button class="btn no">Rejeter</button>
+        <button class="btn esc">Escalader</button>
+      </div>
+    </div>
+  </aside>
+
+  <div class="a-log">
+    <h3>Journal brut</h3>
+    <pre id="alog"></pre>
+  </div>
+</div>
+</section>
+
+<!-- ======================= B ======================= -->
+<section class="mk" id="mk-b">
+<div class="b-wrap">
+  <div class="b-tabs">
+    <div class="b-tab on"><span class="dot" style="color:var(--crit)"></span>TCK-69CE352E · admin</div>
+    <div class="b-tab"><span class="dot" style="color:var(--crit)"></span>TCK-41A0B7C2 · j.martin</div>
+    <div class="b-tab"><span class="dot" style="color:var(--high)"></span>TCK-9F12D0E8 · root</div>
+    <div class="b-tab"><span class="dot" style="color:var(--high)"></span>TCK-2C77E1A4 · anomalie auth</div>
+    <div class="b-tab"><span class="dot" style="color:var(--mid)"></span>TCK-B805F3D1 · /login</div>
+  </div>
+
+  <div class="b-head">
+    <div>
+      <h2>Quelqu'un a forcé le compte admin, puis il est entré</h2>
+      <p>srv-auth-01 · détecté à 14:31:52, il y a 40 secondes</p>
+    </div>
+    <div class="right">
+      <code>TCK-69CE352E</code>
+      <div class="b-sevbig"><i class="dot"></i>Gravité critique</div>
+    </div>
+  </div>
+
+  <div class="b-chain" aria-label="Chaîne de traitement">
+    <div class="b-step done"><b>Journal reçu</b><small>14:31:52.004</small></div>
+    <div class="b-step done"><b>Signature</b><small>R-BF-02</small></div>
+    <div class="b-step done"><b>Score ML</b><small>−0,57</small></div>
+    <div class="b-step done"><b>Explication</b><small>vérifiée</small></div>
+    <div class="b-step done"><b>Playbook</b><small>PB-BRUTE</small></div>
+    <div class="b-step now"><b>Validation humaine</b><small>en attente</small></div>
+    <div class="b-step"><b>Audit</b><small>—</small></div>
+  </div>
+
+  <div class="b-grid">
+    <div>
+      <div class="b-card">
+        <h4>Ce qui s'est passé</h4>
+        <ul class="b-tl">
+          <li class="f"><time>14:31:04</time><i></i><div>Premier échec de connexion sur <code>admin</code> depuis <code>203.0.113.45</code></div></li>
+          <li class="f"><time>14:31:05</time><i></i><div>Échecs répétés, environ un toutes les 4 secondes</div></li>
+        </ul>
+        <div class="b-burst" aria-label="12 échecs"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+        <ul class="b-tl">
+          <li class="f"><time>14:31:51</time><i></i><div>12<sup>e</sup> échec. La règle R-BF-01 se déclenche</div></li>
+          <li class="s"><time>14:31:52</time><i></i><div><b>Connexion réussie</b> sur <code>admin</code>. La règle R-BF-02 se déclenche</div></li>
+          <li class="d"><time>14:31:52</time><i></i><div>Incident créé, playbook proposé, mis en attente de validation</div></li>
+        </ul>
+      </div>
+
+      <div class="b-card" style="margin-top:22px">
+        <h4>Actions proposées par le playbook</h4>
+        <ol class="b-pb">
+          <li>Bloquer <code style="font-family:var(--mono);color:var(--teal)">203.0.113.45</code> sur le pare-feu<em>simulé</em></li>
+          <li>Fermer les sessions ouvertes de admin<em>simulé</em></li>
+          <li>Forcer la réinitialisation du mot de passe<em>simulé</em></li>
+          <li>Ouvrir un ticket pour l'équipe système<em>simulé</em></li>
+        </ol>
+      </div>
+    </div>
+
+    <div>
+      <div class="b-card">
+        <h4>Explication de l'agent</h4>
+        <div class="b-expl">
+          L'adresse externe <mark>203.0.113.45</mark> a tenté <mark>12</mark> connexions sur le compte <mark>admin</mark> en <mark>48 secondes</mark>, toutes refusées, puis a réussi à se connecter. Ce schéma correspond à un mot de passe deviné par essais successifs. Le modèle classe cet épisode loin de l'activité normale de ce serveur (score <mark>−0,57</mark>).
+        </div>
+        <div class="b-checks">
+          <span>✓ IP présente dans les journaux</span><span>✓ 12 échecs comptés</span><span>✓ compte admin confirmé</span><span>✓ aucun fait inventé</span>
+        </div>
+      </div>
+
+      <div class="b-dec">
+        <h4>Votre décision</h4>
+        <textarea placeholder="Justification obligatoire, par exemple : IP inconnue, aucun accès admin prévu aujourd'hui."></textarea>
+        <div class="row">
+          <button class="btn ok">Approuver et exécuter</button>
+          <button class="btn no">Rejeter comme faux positif</button>
+          <button class="btn no" style="border-color:var(--human);color:var(--human)">Escalader</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</section>
+
+<!-- ======================= C ======================= -->
+<section class="mk" id="mk-c">
+<div class="c-wrap">
+  <div class="c-hero">
+    <div class="c-panel">
+      <h4>Score d'anomalie au fil de la journée</h4>
+      <p class="s">Chaque point est une fenêtre de 60 s. Sous la ligne de seuil, la fenêtre est jugée anormale.</p>
+      <svg id="scatter" viewBox="0 0 900 320" style="width:100%;height:auto" aria-label="Nuage de scores"></svg>
+      <div class="c-legend">
+        <span><i style="background:var(--mint)"></i>normal</span>
+        <span><i style="background:var(--crit)"></i>anomalie confirmée</span>
+        <span><i style="background:var(--human)"></i>en attente de validation</span>
+        <span><i style="background:transparent;border:1px dashed var(--ink);border-radius:0;height:0;width:16px"></i>seuil du modèle</span>
+      </div>
+    </div>
+    <div class="c-big">
+      <div class="c-stat"><small>Précision</small><div class="ba"><s>85,7 %</s><b>100 %</b><em>+14,3 pts</em></div></div>
+      <div class="c-stat"><small>Taux de faux positifs</small><div class="ba"><s>1,22 %</s><b>0,15 %</b><em>÷ 8</em></div></div>
+      <div class="c-stat"><small>Rappel</small><div class="ba"><s>100 %</s><b>100 %</b><em>stable</em></div></div>
+      <p style="margin:0;color:var(--mute);font-size:.82rem">Valeur barrée : avant adaptation du modèle. Mesures sur la journée de test.</p>
+    </div>
+  </div>
+
+  <div class="c-row">
+    <div class="c-panel">
+      <h4>Activité suspecte par heure et par source</h4>
+      <p class="s">Plus la case est claire, plus il y a d'alertes.</p>
+      <div class="hm" id="hm"></div>
+    </div>
+    <div class="c-panel">
+      <h4>Adresses les plus actives</h4>
+      <p class="s">Nombre d'alertes sur la journée</p>
+      <ul class="top">
+        <li><code>203.0.113.45</code><span class="bar"><i style="width:100%;background:var(--crit)"></i></span><b>42</b></li>
+        <li><code>198.51.100.23</code><span class="bar"><i style="width:71%;background:var(--crit)"></i></span><b>30</b></li>
+        <li><code>203.0.113.77</code><span class="bar"><i style="width:52%;background:var(--high)"></i></span><b>22</b></li>
+        <li><code>192.0.2.14</code><span class="bar"><i style="width:33%;background:var(--high)"></i></span><b>14</b></li>
+        <li><code>198.51.100.9</code><span class="bar"><i style="width:21%;background:var(--mid)"></i></span><b>9</b></li>
+        <li><code>192.0.2.61</code><span class="bar"><i style="width:12%;background:var(--mid)"></i></span><b>5</b></li>
+      </ul>
+    </div>
+  </div>
+</div>
+</section>
+
+<script>
+// sélecteur
+document.querySelectorAll('.pick button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('.pick button').forEach(x=>x.setAttribute('aria-selected',x===b));
+  document.querySelectorAll('.mk').forEach(m=>m.classList.toggle('on',m.id==='mk-'+b.dataset.k));
+  history.replaceState(null,'','#'+b.dataset.k);
+});
+const h=location.hash.slice(1); if(h){const b=document.querySelector('.pick [data-k="'+h+'"]'); if(b) b.click();}
+
+// générateur pseudo-aléatoire déterministe
+let seed=7; const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+const NS='http://www.w3.org/2000/svg';
+const el=(t,a)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);return e;};
+
+// A · carte des flux
+(function(){
+  const g=document.getElementById('flows');
+  const src=[['203.0.113.45','#F87171',3.2],['198.51.100.23','#F87171',2.4],['203.0.113.77','#FB923C',1.8],['192.0.2.14','#FB923C',1.2],['198.51.100.9','#FACC15',1],['192.0.2.61','#94A3B8',.8]];
+  const dst=['srv-auth-01','srv-web-02','fw-edge','srv-db-01'];
+  const links=[[0,0],[1,0],[2,0],[3,1],[4,1],[5,2],[0,2],[3,3]];
+  const sy=i=>70+i*60, dy=i=>100+i*80;
+  links.forEach(([s,d])=>{
+    const [,c,w]=src[s];
+    g.appendChild(el('path',{d:`M180 ${sy(s)} C 400 ${sy(s)}, 420 ${dy(d)}, 630 ${dy(d)}`,class:'flow',stroke:c,'stroke-width':w,opacity:.8,style:`animation-duration:${1.6-w*.25}s`}));
+  });
+  src.forEach(([ip,c],i)=>{
+    g.appendChild(el('circle',{cx:170,cy:sy(i),r:7,fill:c}));
+    const t=el('text',{x:156,y:sy(i)+4,fill:'#D6ECE9','font-size':12,'text-anchor':'end','font-family':'Consolas'}); t.textContent=ip; g.appendChild(t);
+  });
+  dst.forEach((n,i)=>{
+    g.appendChild(el('rect',{x:630,y:dy(i)-16,width:130,height:32,rx:8,fill:'#0F2F33',stroke:i===0?'#F87171':'#16424A'}));
+    const t=el('text',{x:695,y:dy(i)+5,fill:'#D6ECE9','font-size':13,'text-anchor':'middle'}); t.textContent=n; g.appendChild(t);
+  });
+})();
+
+// A · journal défilant
+(function(){
+  const pre=document.getElementById('alog');
+  const L=[['', 'sshd[2211]: Failed password for admin from 203.0.113.45 port 50122'],['w','R-BF-01 déclenchée · admin · 203.0.113.45 · 5 échecs/60 s'],['','sshd[2214]: Failed password for admin from 203.0.113.45 port 50131'],['','nginx: 198.51.100.9 "POST /login" 401'],['c','R-BF-02 déclenchée · connexion réussie après 12 échecs'],['t','Incident TCK-69CE352E créé · en attente de validation'],['','fw: ALLOW tcp 192.0.2.61:51022 -> 10.0.4.12:8443'],['','sshd[2230]: Accepted password for deploy from 10.0.2.8']];
+  let i=0; const push=()=>{const [c,t]=L[i++%L.length]; const s=document.createElement('span'); if(c)s.className=c; const d=new Date(); s.textContent=d.toTimeString().slice(0,8)+'  '+t; pre.appendChild(s); while(pre.children.length>7)pre.removeChild(pre.firstChild);};
+  for(let k=0;k<7;k++)push(); setInterval(push,1300);
+  setInterval(()=>document.getElementById('aclock').textContent=new Date().toTimeString().slice(0,8),1000);
+})();
+
+// C · nuage de scores
+(function(){
+  const s=document.getElementById('scatter'), W=900,H=320,L=44,B=290,T=12;
+  const y=v=>T+(0.6-v)/1.4*(B-T); // de +0.6 à -0.8
+  for(let v=0.6;v>=-0.81;v-=0.2){ s.appendChild(el('line',{x1:L,x2:W,y1:y(v),y2:y(v),stroke:'#0f3a40'})); const t=el('text',{x:L-8,y:y(v)+4,fill:'#7FA9A5','font-size':11,'text-anchor':'end'}); t.textContent=v.toFixed(1).replace('.',',').replace('-0,0','0,0'); s.appendChild(t);}
+  for(let hh=0;hh<=24;hh+=4){const x=L+hh/24*(W-L); const t=el('text',{x,y:B+20,fill:'#7FA9A5','font-size':11,'text-anchor':'middle'}); t.textContent=hh+' h'; s.appendChild(t);}
+  s.appendChild(el('rect',{x:L,y:y(-0.03),width:W-L,height:B-y(-0.03),fill:'rgba(248,113,113,.06)'}));
+  for(let i=0;i<520;i++){const x=L+rnd()*(W-L); const base=0.12+0.3*rnd(); s.appendChild(el('circle',{cx:x,cy:y(base-0.12*rnd()),r:2.4,fill:'#5EC8C0',opacity:.55}));}
+  const an=[[14.53,-.57,'h'],[14.47,-.49,'c'],[14.36,-.31,'c'],[14.25,-.42,'h'],[9.2,-.22,'c'],[3.1,-.12,'c'],[13.85,-.18,'h'],[20.4,-.27,'c'],[14.1,-.66,'c']];
+  an.forEach(([hh,v,k])=>{const x=L+hh/24*(W-L); s.appendChild(el('circle',{cx:x,cy:y(v),r:6,fill:k==='h'?'#F5A524':'#F87171',stroke:'#041416','stroke-width':2}));});
+  s.appendChild(el('line',{x1:L,x2:W,y1:y(-0.03),y2:y(-0.03),stroke:'#D6ECE9','stroke-dasharray':'6 5'}));
+  const t=el('text',{x:W-6,y:y(-0.03)-6,fill:'#D6ECE9','font-size':11,'text-anchor':'end'}); t.textContent='seuil −0,03'; s.appendChild(t);
+  const c=el('text',{x:L+14.53/24*(W-L)+10,y:y(-.57)+4,fill:'#F5A524','font-size':12}); c.textContent='TCK-69CE352E'; s.appendChild(c);
+})();
+
+// C · carte de chaleur
+(function(){
+  const hm=document.getElementById('hm'), rows=['auth','web','firewall'];
+  const peak={auth:[14,9,3],web:[14,11,20],firewall:[13,20,2]};
+  let html='<b></b>'; for(let hh=0;hh<24;hh++) html+=`<span class="hx">${hh%3===0?hh:''}</span>`;
+  rows.forEach(r=>{ html+=`<b>${r}</b>`; for(let hh=0;hh<24;hh++){ let v=rnd()*0.18; peak[r].forEach((p,j)=>{v+=Math.max(0,(j?0.55:1)-Math.abs(hh-p)*0.32);}); v=Math.min(1,v); html+=`<span title="${r} ${hh} h" style="background:rgba(111,214,204,${(0.06+v*0.9).toFixed(2)})"></span>`; } });
+  hm.innerHTML=html;
+})();
+</script>
+</body>
+</html>

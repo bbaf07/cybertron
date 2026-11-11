@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CyberTron – Logos</title>
+<style>
+:root{
+  --bg:#041416; --bg2:#06191C; --surf:#0A2427; --surf2:#0F2F33; --line:#1C4A50;
+  --teal:#6FD6CC; --mint:#5EC8C0; --head:#005157; --ink:#D6ECE9; --mute:#8DB2AE;
+  --human:#F5A524; --crit:#F87171;
+  --serif:Cambria, Georgia, serif; --sans:Calibri, "Segoe UI", sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans)}
+.wrap{max-width:1280px;margin:0 auto;padding:24px 20px 48px}
+header.page{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content:space-between;margin-bottom:22px}
+header.page h1{font-family:var(--serif);font-size:1.9rem;margin:0;color:#fff}
+header.page p{margin:6px 0 0;color:var(--mute);max-width:62ch;line-height:1.45}
+.states{display:flex;gap:6px;flex-wrap:wrap;background:var(--bg2);border:1px solid var(--line);border-radius:999px;padding:5px}
+.states button{border:0;background:transparent;color:var(--mute);padding:7px 14px;border-radius:999px;cursor:pointer;font:inherit;font-size:.9rem}
+.states button[aria-pressed=true]{background:var(--surf2);color:#fff}
+.states button i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;vertical-align:1px}
+.states button:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:20px}
+.card{background:var(--surf);border:1px solid var(--line);border-radius:16px;overflow:hidden;display:flex;flex-direction:column}
+.stage{position:relative;height:300px;display:grid;place-items:center;
+       background:radial-gradient(ellipse at 50% 55%,#0b3236 0%,var(--bg) 72%)}
+.stage svg.logo{width:190px;height:190px;overflow:visible}
+.tag{position:absolute;top:14px;left:16px;font-family:var(--serif);font-size:1.25rem;color:#fff}
+.tag small{display:block;font-family:var(--sans);font-size:.82rem;color:var(--mute);margin-top:2px}
+.body{padding:16px 18px 18px;border-top:1px solid var(--line);display:grid;gap:14px}
+.body p{margin:0;line-height:1.5;font-size:.95rem}
+.body p b{color:var(--teal);font-weight:700}
+.uses{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.lock{display:flex;align-items:center;gap:10px;background:#020d0f;border:1px solid var(--line);border-radius:10px;padding:8px 14px 8px 10px}
+.lock svg{width:34px;height:34px;overflow:visible}
+.lock b{font-family:var(--serif);font-size:1.25rem;color:#fff}
+.lock span{color:var(--mute);font-size:.85rem;margin-left:4px}
+.fav{display:flex;gap:10px;align-items:center;color:var(--mute);font-size:.8rem}
+.fav svg{width:20px;height:20px;background:#020d0f;border-radius:5px;padding:2px;overflow:visible}
+.fav svg.f32{width:32px;height:32px;border-radius:7px;padding:3px}
+.anim{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:.88rem;color:var(--mute)}
+.anim li b{color:var(--ink);font-weight:700}
+
+/* ----- états : la couleur d'accent suit l'état de l'agent ----- */
+body{--acc:var(--teal)}
+body[data-state=detect]{--acc:var(--crit)}
+body[data-state=human]{--acc:var(--human)}
+body[data-state=sealed]{--acc:var(--teal)}
+.acc-stroke{stroke:var(--acc);transition:stroke .5s}
+.acc-fill{fill:var(--acc);transition:fill .5s}
+
+/* ===== 1. Bouclier-circuit ===== */
+.l1 .shield{fill:none;stroke:var(--mint);stroke-width:3.2;stroke-linejoin:round}
+.l1 .trace{fill:none;stroke:var(--teal);stroke-width:4;stroke-linecap:round;stroke-linejoin:round}
+.l1 .fine{fill:none;stroke:var(--mint);stroke-width:1.6;opacity:.55}
+.l1 .spark{fill:none;stroke:#CFFAF5;stroke-width:4;stroke-linecap:round;stroke-dasharray:10 160;
+           filter:drop-shadow(0 0 3px var(--mint));animation:run 2.8s linear infinite}
+.l1 .node{fill:var(--bg);stroke:var(--teal);stroke-width:2.4}
+.l1 .core{animation:blink 2.8s ease-in-out infinite}
+body[data-state=detect] .l1 .spark{animation-duration:.9s;stroke:var(--crit)}
+body[data-state=detect] .l1 .shield{stroke:var(--crit);animation:shake .4s 2}
+body[data-state=human] .l1 .core{animation:breathe 1.8s ease-in-out infinite}
+body[data-state=sealed] .l1 .shield{animation:seal 1s ease-out both}
+@keyframes run{to{stroke-dashoffset:-170}}
+@keyframes blink{0%,100%{opacity:.35}50%{opacity:1}}
+@keyframes breathe{50%{transform:scale(1.35);opacity:.6}}
+@keyframes shake{25%{transform:translateX(-2px)}75%{transform:translateX(2px)}}
+@keyframes seal{0%{stroke-width:3.2}40%{stroke-width:6;filter:drop-shadow(0 0 8px var(--teal))}100%{stroke-width:3.2}}
+.l1 .core{transform-box:fill-box;transform-origin:center}
+
+/* ===== 2. Radar-C ===== */
+.l2 .ring{fill:none;stroke:var(--teal);stroke-width:7;stroke-linecap:round}
+.l2 .grid{fill:none;stroke:var(--mint);stroke-width:1.2;opacity:.35}
+.l2 .sweep{transform-origin:50px 50px;animation:spin 4s linear infinite}
+.l2 .blip{transform-box:fill-box;transform-origin:center;animation:blip 4s ease-out infinite}
+.l2 .halo{fill:none;stroke-width:1.5;transform-box:fill-box;transform-origin:center;animation:halo 4s ease-out infinite}
+body[data-state=detect] .l2 .sweep{animation-duration:1.6s}
+body[data-state=detect] .l2 .blip,body[data-state=detect] .l2 .halo{animation-duration:1.6s}
+body[data-state=human] .l2 .sweep{animation-play-state:paused}
+body[data-state=human] .l2 .blip{animation:breathe 1.8s ease-in-out infinite;opacity:1}
+body[data-state=sealed] .l2 .ring{animation:seal 1s ease-out both}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes blip{0%,30%{opacity:0;transform:scale(.3)}36%{opacity:1;transform:scale(1.2)}45%{transform:scale(1)}85%{opacity:1}100%{opacity:0}}
+@keyframes halo{0%,32%{opacity:0;transform:scale(.4)}38%{opacity:.9}70%,100%{opacity:0;transform:scale(3)}}
+
+/* ===== 3. Chaîne scellée ===== */
+.l3 .hex{fill:var(--surf2);stroke:var(--line);stroke-width:2.2;animation:hexseal 4.8s ease-in-out infinite}
+.l3 .lnk{stroke:var(--line);stroke-width:3;stroke-linecap:round;animation:lnkseal 4.8s ease-in-out infinite}
+.l3 .t{fill:none;stroke:#fff;stroke-width:4.2;stroke-linecap:round}
+@keyframes hexseal{0%,8%{fill:var(--surf2);stroke:var(--line)}16%,70%{fill:rgba(111,214,204,.18);stroke:var(--teal)}85%,100%{fill:var(--surf2);stroke:var(--line)}}
+@keyframes lnkseal{0%,8%{stroke:var(--line)}16%,70%{stroke:var(--teal)}85%,100%{stroke:var(--line)}}
+body[data-state=detect] .l3 .hex:last-of-type{animation:none;fill:rgba(248,113,113,.2);stroke:var(--crit)}
+body[data-state=human] .l3 .hex.h{animation:none;fill:rgba(245,165,36,.22);stroke:var(--human)}
+body[data-state=sealed] .l3 .hex{animation:none;fill:rgba(111,214,204,.2);stroke:var(--teal)}
+body[data-state=sealed] .l3 .lnk{animation:none;stroke:var(--teal)}
+
+/* ===== 4. Monogramme agent ===== */
+.l4 .c{fill:none;stroke:var(--teal);stroke-width:7;stroke-linecap:round}
+.l4 .tbar{fill:none;stroke:#fff;stroke-width:6;stroke-linecap:round}
+.l4 .sig{fill:none;stroke:#CFFAF5;stroke-width:6;stroke-linecap:round;stroke-dasharray:8 60;
+         filter:drop-shadow(0 0 3px var(--mint));animation:down 2.4s ease-in infinite}
+.l4 .n{fill:var(--bg);stroke:var(--teal);stroke-width:2.6}
+.l4 .human{fill:var(--human);transform-box:fill-box;transform-origin:center;animation:hum 2.4s ease-out infinite}
+.l4 .ok{fill:none;stroke:#032a2d;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;opacity:0}
+@keyframes down{0%{stroke-dashoffset:68}70%,100%{stroke-dashoffset:0}}
+@keyframes hum{0%,62%{transform:scale(1)}72%{transform:scale(1.45)}85%,100%{transform:scale(1)}}
+body[data-state=detect] .l4 .sig{animation-duration:.9s;stroke:var(--crit)}
+body[data-state=human] .l4 .sig{animation:none;stroke-dashoffset:0;stroke-dasharray:none;stroke:var(--human);opacity:.6}
+body[data-state=human] .l4 .human{animation:breathe 1.6s ease-in-out infinite}
+body[data-state=sealed] .l4 .human{fill:var(--teal);animation:none}
+body[data-state=sealed] .l4 .ok{opacity:1;transition:opacity .4s .2s}
+
+/* petites tailles : pas d'animation, traits renforcés */
+.fav svg *, .lock svg *{animation:none !important}
+.fav .spark, .fav .sig, .fav .sweep, .fav .halo, .fav .grid, .fav .fine, .lock .fine{display:none}
+.fav .blip{opacity:1}
+
+@media (max-width:900px){ .grid{grid-template-columns:1fr} .stage{height:240px} .stage svg.logo{width:150px;height:150px} }
+@media (prefers-reduced-motion:reduce){ *{animation:none !important;transition:none !important} .l2 .blip{opacity:1} }
+</style>
+</head>
+<body data-state="idle">
+<div class="wrap">
+  <header class="page">
+    <div>
+      <h1>Logos CyberTron</h1>
+      <p>Quatre pistes, chacune avec son animation. Le sélecteur à droite rejoue les états de l'agent, et la couleur suit le code du tableau de bord : teal au calme, rouge à la détection, ambre quand un humain doit décider.</p>
+    </div>
+    <div class="states" role="group" aria-label="État de l'agent">
+      <button aria-pressed="true" data-s="idle"><i style="background:var(--teal)"></i>Veille</button>
+      <button aria-pressed="false" data-s="detect"><i style="background:var(--crit)"></i>Détection</button>
+      <button aria-pressed="false" data-s="human"><i style="background:var(--human)"></i>Validation humaine</button>
+      <button aria-pressed="false" data-s="sealed"><i style="background:var(--teal);box-shadow:0 0 0 2px #fff3"></i>Scellé</button>
+    </div>
+  </header>
+
+  <div class="grid">
+    <!-- 1 -->
+    <article class="card">
+      <div class="stage">
+        <div class="tag">1 · Bouclier-circuit<small>protection et flux de journaux</small></div>
+        <svg class="logo l1" viewBox="0 0 100 100" aria-label="Logo bouclier-circuit"><g id="g1">
+          <path class="shield acc-stroke" d="M50 7 L86 19 V47 C86 70 70 84 50 93 C30 84 14 70 14 47 V19 Z"/>
+          <path class="fine" d="M64 34 V22 M64 66 V78 M36 50 H20 M50 34 V14"/>
+          <path class="trace" d="M66 34 H46 L36 44 V56 L46 66 H66"/>
+          <path class="spark" d="M66 34 H46 L36 44 V56 L46 66 H66"/>
+          <circle class="node" cx="66" cy="34" r="4.2"/><circle class="node" cx="66" cy="66" r="4.2"/>
+          <circle class="core acc-fill" cx="56" cy="50" r="4"/>
+        </g></svg>
+      </div>
+      <div class="body">
+        <p><b>L'idée :</b> un bouclier dont l'intérieur est une piste de circuit en forme de C. Il reprend le motif de circuits de la page de garde des rapports.</p>
+        <ul class="anim">
+          <li><b>Veille :</b> une impulsion lumineuse parcourt le C en boucle, c'est le flux de journaux.</li>
+          <li><b>Détection :</b> l'impulsion accélère et devient rouge, le bouclier tressaille.</li>
+          <li><b>Validation :</b> le point central respire en ambre.</li>
+          <li><b>Scellé :</b> le contour du bouclier s'illumine une fois.</li>
+        </ul>
+        <div class="uses">
+          <div class="lock"><svg class="l1" viewBox="0 0 100 100" data-src="g1"></svg><b>CyberTron</b><span>Salle de contrôle</span></div>
+          <div class="fav"><svg class="f32 l1" viewBox="0 0 100 100" data-src="g1"></svg><svg class="l1" viewBox="0 0 100 100" data-src="g1"></svg>icône d'onglet</div>
+        </div>
+      </div>
+    </article>
+
+    <!-- 2 -->
+    <article class="card">
+      <div class="stage">
+        <div class="tag">2 · Radar-C<small>surveillance continue</small></div>
+        <svg class="logo l2" viewBox="0 0 100 100" aria-label="Logo radar"><defs>
+            <linearGradient id="sw" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#6FD6CC" stop-opacity="0"/><stop offset="1" stop-color="#6FD6CC" stop-opacity=".55"/></linearGradient>
+          </defs><g id="g2">
+          <circle class="grid" cx="50" cy="50" r="26"/><circle class="grid" cx="50" cy="50" r="13"/>
+          <path class="grid" d="M50 14 V86 M14 50 H86"/>
+          <g class="sweep"><path d="M50 50 L50 12 A38 38 0 0 1 76.9 23.1 Z" fill="url(#sw)"/><path d="M50 50 L76.9 23.1" stroke="#CFFAF5" stroke-width="1.6"/></g>
+          <path class="ring" d="M83 33 A38 38 0 1 0 83 67"/>
+          <circle class="halo acc-stroke" cx="66" cy="36" r="5"/>
+          <circle class="blip acc-fill" cx="66" cy="36" r="5"/>
+          <circle cx="50" cy="50" r="3.4" fill="#fff"/>
+        </g></svg>
+      </div>
+      <div class="body">
+        <p><b>L'idée :</b> l'écran d'un radar, dont l'anneau extérieur ouvert forme le C. Le logo dit en une image « je surveille en continu ».</p>
+        <ul class="anim">
+          <li><b>Veille :</b> le faisceau tourne ; à chaque passage, un point apparaît puis s'efface, c'est un événement repéré.</li>
+          <li><b>Détection :</b> le faisceau tourne plus vite et le point devient rouge, avec une onde.</li>
+          <li><b>Validation :</b> le faisceau s'arrête sur la cible, qui respire en ambre.</li>
+          <li><b>Scellé :</b> l'anneau s'illumine.</li>
+        </ul>
+        <div class="uses">
+          <div class="lock"><svg class="l2" viewBox="0 0 100 100" data-src="g2"></svg><b>CyberTron</b><span>Salle de contrôle</span></div>
+          <div class="fav"><svg class="f32 l2" viewBox="0 0 100 100" data-src="g2"></svg><svg class="l2" viewBox="0 0 100 100" data-src="g2"></svg>icône d'onglet</div>
+        </div>
+      </div>
+    </article>
+
+    <!-- 3 -->
+    <article class="card">
+      <div class="stage">
+        <div class="tag">3 · Chaîne scellée<small>traçabilité et confiance</small></div>
+        <svg class="logo l3" viewBox="0 0 100 100" aria-label="Logo chaîne de blocs"><g id="g3"></g></svg>
+      </div>
+      <div class="body">
+        <p><b>L'idée :</b> le C est formé de six blocs hexagonaux reliés, comme la chaîne de hash du journal d'audit, avec un T au centre. C'est la piste qui met en avant la preuve et la confiance.</p>
+        <ul class="anim">
+          <li><b>Veille :</b> les blocs se scellent un à un, comme la vérification d'intégrité du tableau de bord.</li>
+          <li><b>Détection :</b> le dernier bloc passe au rouge, c'est la nouvelle entrée à traiter.</li>
+          <li><b>Validation :</b> un bloc reste en ambre tant que l'humain n'a pas tranché.</li>
+          <li><b>Scellé :</b> toute la chaîne s'allume en teal.</li>
+        </ul>
+        <div class="uses">
+          <div class="lock"><svg class="l3" viewBox="0 0 100 100" data-src="g3"></svg><b>CyberTron</b><span>Salle de contrôle</span></div>
+          <div class="fav"><svg class="f32 l3" viewBox="0 0 100 100" data-src="g3"></svg><svg class="l3" viewBox="0 0 100 100" data-src="g3"></svg>icône d'onglet</div>
+        </div>
+      </div>
+    </article>
+
+    <!-- 4 -->
+    <article class="card">
+      <div class="stage">
+        <div class="tag">4 · Monogramme agent<small>l'IA décide, l'humain valide</small></div>
+        <svg class="logo l4" viewBox="0 0 100 100" aria-label="Logo monogramme"><g id="g4">
+          <path class="c" d="M78 24 A36 36 0 1 0 78 76"/>
+          <path class="tbar" d="M34 32 H70 M52 32 V64"/>
+          <path class="sig" d="M52 32 V64"/>
+          <circle class="n" cx="34" cy="32" r="4.4"/><circle class="n" cx="70" cy="32" r="4.4"/>
+          <circle class="human" cx="52" cy="70" r="6.2"/>
+          <path class="ok" d="M48.8 70 L51.2 72.4 L55.4 67.6"/>
+        </g></svg>
+      </div>
+      <div class="body">
+        <p><b>L'idée :</b> un C et un T entrelacés. Les deux nœuds du T représentent l'agent, et le point au pied du T représente l'humain. Le logo raconte le principe du projet : l'agent propose, l'humain valide.</p>
+        <ul class="anim">
+          <li><b>Veille :</b> un signal descend le long du T jusqu'au point humain, qui réagit d'une pulsation.</li>
+          <li><b>Détection :</b> le signal devient rouge et rapide.</li>
+          <li><b>Validation :</b> le T reste allumé en ambre et le point attend.</li>
+          <li><b>Scellé :</b> le point devient teal et affiche une coche.</li>
+        </ul>
+        <div class="uses">
+          <div class="lock"><svg class="l4" viewBox="0 0 100 100" data-src="g4"></svg><b>CyberTron</b><span>Salle de contrôle</span></div>
+          <div class="fav"><svg class="f32 l4" viewBox="0 0 100 100" data-src="g4"></svg><svg class="l4" viewBox="0 0 100 100" data-src="g4"></svg>icône d'onglet</div>
+        </div>
+      </div>
+    </article>
+  </div>
+</div>
+
+<script>
+// Logo 3 : six hexagones le long d'un arc en C, reliés, avec un T au centre
+(function(){
+  const g=document.getElementById('g3'), NS='http://www.w3.org/2000/svg';
+  const hex=(cx,cy,r)=>Array.from({length:6},(_,k)=>{const a=Math.PI/180*(60*k-30);return (cx+r*Math.cos(a)).toFixed(2)+','+(cy+r*Math.sin(a)).toFixed(2);}).join(' ');
+  const angs=[315,261,207,153,99,45]; // arc ouvert à droite, du haut vers le bas
+  const pts=angs.map(a=>[50+34*Math.cos(a*Math.PI/180),50+34*Math.sin(a*Math.PI/180)]);
+  pts.slice(1).forEach((p,i)=>{const l=document.createElementNS(NS,'line');const q=pts[i];
+    l.setAttribute('x1',q[0]);l.setAttribute('y1',q[1]);l.setAttribute('x2',p[0]);l.setAttribute('y2',p[1]);
+    l.setAttribute('class','lnk');l.style.animationDelay=(i*0.35+0.2)+'s';g.appendChild(l);});
+  pts.forEach((p,i)=>{const h=document.createElementNS(NS,'polygon');h.setAttribute('points',hex(p[0],p[1],10.5));
+    h.setAttribute('class','hex'+(i===3?' h':''));h.style.animationDelay=(i*0.35)+'s';g.appendChild(h);});
+  const t=document.createElementNS(NS,'path');t.setAttribute('class','t');t.setAttribute('d','M40 41 H60 M50 41 V60');g.appendChild(t);
+})();
+// copies statiques pour la barre de titre et les icônes d'onglet
+document.querySelectorAll('svg[data-src]').forEach(v=>{v.innerHTML=document.getElementById(v.dataset.src).outerHTML.replace(/id="g\d"/,'');});
+// sélecteur d'état
+document.querySelectorAll('.states button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('.states button').forEach(x=>x.setAttribute('aria-pressed',x===b));
+  document.body.dataset.state=b.dataset.s;
+});
+</script>
+</body>
+</html>

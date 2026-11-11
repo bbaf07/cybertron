@@ -1,0 +1,44 @@
+# Laboratoire CyberTron isolé (SNF-01).
+#  - Le réseau "lab" est interne : aucun conteneur n'y a accès à Internet.
+#  - Le tableau de bord est publié uniquement sur la machine hôte (127.0.0.1:8501).
+#  - Ollama est optionnel (profil "llm") ; sans lui, les modèles de phrases prennent le relais.
+#
+#   docker compose up --build                 # tableau de bord seul
+#   docker compose --profile llm up --build   # avec le LLM local
+#
+# Le modèle Ollama doit être téléchargé une fois, avant d'isoler le laboratoire :
+#   docker compose --profile llm-setup run --rm ollama-pull
+
+services:
+  cybertron:
+    build: { context: ., dockerfile: docker/Dockerfile }
+    environment:
+      - CYBERTRON_LLM_URL=http://ollama:11434
+    volumes:
+      - cybertron-data:/app/data
+    ports:
+      - "127.0.0.1:8501:8501"
+    networks: [lab, ui]
+
+  ollama:
+    image: ollama/ollama:latest
+    profiles: [llm]
+    volumes:
+      - ollama-models:/root/.ollama
+    networks: [lab]
+
+  ollama-pull:
+    image: ollama/ollama:latest
+    profiles: [llm-setup]
+    entrypoint: ["sh", "-c", "ollama serve & sleep 3 && ollama pull llama3.2:1b"]
+    volumes:
+      - ollama-models:/root/.ollama
+
+networks:
+  lab:
+    internal: true
+  ui: {}
+
+volumes:
+  cybertron-data:
+  ollama-models:

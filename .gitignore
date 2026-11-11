@@ -1,0 +1,6 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+# Données générées : se recréent avec `python -m cybertron demo`
+data/

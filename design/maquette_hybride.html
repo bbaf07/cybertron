@@ -1,0 +1,419 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CyberTron – Maquette hybride</title>
+<style>
+:root{
+  --bg:#041416; --bg2:#06191C; --surf:#0A2427; --surf2:#0F2F33; --line:#16424A;
+  --teal:#6FD6CC; --mint:#5EC8C0; --head:#005157; --ink:#D6ECE9; --mute:#7FA9A5;
+  --human:#F5A524; --crit:#F87171; --high:#FB923C; --mid:#FACC15; --low:#94A3B8; --ok:#34D399;
+  --serif:Cambria, Georgia, serif; --sans:Calibri, "Segoe UI", sans-serif; --mono:Consolas,"Cascadia Mono",monospace;
+}
+*{box-sizing:border-box} html,body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);height:100%}
+button{font-family:inherit}
+code{font-family:var(--mono);color:var(--teal);font-size:.82em}
+.chip{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:999px;font-size:.76rem;font-weight:700;border:1px solid currentColor}
+.dot{width:8px;height:8px;border-radius:50%;background:currentColor;display:inline-block}
+.live .dot{animation:pulse 1.4s infinite}
+@keyframes pulse{50%{opacity:.25}}
+@keyframes dash{to{stroke-dashoffset:-40}}
+@keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes viewin{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.btn{border:0;border-radius:8px;padding:10px 14px;font-weight:700;cursor:pointer;font-size:.9rem}
+.btn.ok{background:var(--teal);color:#032a2d} .btn.no{background:transparent;border:1px solid var(--line);color:var(--ink)}
+.btn.esc{background:transparent;border:1px solid var(--human);color:var(--human)}
+.btn:focus-visible,.item:focus-visible,.rail button:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+
+/* ===== coque (maquette A) ===== */
+.app{display:grid;grid-template-columns:72px 310px 1fr;grid-template-rows:56px auto 1fr;height:100vh;min-height:720px}
+.rail{grid-row:1/4;grid-column:1;background:#020d0f;border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;padding-top:12px;gap:6px}
+.rail .logo{width:40px;height:40px;border-radius:10px;background:linear-gradient(135deg,var(--teal),var(--head));display:grid;place-items:center;font-family:var(--serif);font-weight:700;color:#032a2d;margin-bottom:14px}
+.rail button{width:58px;padding:8px 0 6px;border-radius:10px;border:0;background:transparent;color:var(--mute);cursor:pointer;position:relative;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:.66rem}
+.rail button span{font-size:1.15rem;line-height:1}
+.rail button[aria-current=true]{background:var(--surf2);color:var(--teal)}
+.rail button[aria-current=true]::before{content:"";position:absolute;left:-7px;top:10px;bottom:10px;width:3px;border-radius:2px;background:var(--teal)}
+.rail button b{position:absolute;top:3px;right:8px;background:var(--human);color:#000;font-size:.62rem;border-radius:8px;padding:0 4px}
+.top{grid-column:2/4;display:flex;align-items:center;gap:16px;padding:0 20px;border-bottom:1px solid var(--line);background:var(--bg2)}
+.top h1{font-family:var(--serif);font-size:1.25rem;margin:0;color:#fff;font-weight:700}
+.top h1 span{color:var(--mute);font-family:var(--sans);font-weight:400;font-size:.95rem;margin-left:8px}
+.prog{flex:1;max-width:380px;height:6px;border-radius:3px;background:var(--surf2);overflow:hidden;margin-left:auto}
+.prog i{display:block;height:100%;width:58%;background:linear-gradient(90deg,var(--head),var(--teal))}
+.clock{font-family:var(--mono);color:var(--teal);font-size:.95rem}
+.kpis{grid-column:2/4;display:grid;grid-template-columns:repeat(5,1fr);border-bottom:1px solid var(--line)}
+.kpi{padding:11px 20px;border-right:1px solid var(--line)} .kpi:last-child{border-right:0}
+.kpi small{color:var(--mute);font-size:.8rem;display:block}
+.kpi b{font-family:var(--serif);font-size:1.6rem;color:#fff}
+.kpi s{color:var(--mute);font-family:var(--serif);font-size:.95rem;margin-right:6px}
+.kpi em{font-style:normal;font-size:.78rem;margin-left:6px;color:var(--ok)}
+.kpi.h b{color:var(--human)}
+.queue{grid-column:2;grid-row:3;border-right:1px solid var(--line);overflow:auto;background:var(--bg2)}
+h3.ph{font-family:var(--serif);font-size:.98rem;margin:0;padding:12px 16px;color:var(--teal);display:flex;justify-content:space-between;align-items:center;gap:8px}
+h3.ph small{font-family:var(--sans);color:var(--mute);font-weight:400}
+.item{display:grid;grid-template-columns:4px 1fr auto;gap:10px;padding:10px 16px 10px 0;border-top:1px solid var(--line);cursor:pointer;width:100%;text-align:left;background:none;border-left:0;border-right:0;border-bottom:0;color:inherit;font:inherit}
+.item>i{border-radius:0 3px 3px 0}
+.item:hover{background:rgba(111,214,204,.05)}
+.item.sel{background:var(--surf2)}
+.item b{display:block;font-size:.93rem;color:#fff;font-weight:600}
+.item span{font-size:.8rem;color:var(--mute)}
+.item time{font-family:var(--mono);font-size:.75rem;color:var(--mute)}
+.item .wait{display:inline-block;margin-top:4px;font-size:.7rem;color:var(--human)}
+.main{grid-column:3;grid-row:3;overflow:hidden;position:relative}
+.view{display:none;height:100%;animation:viewin .3s ease both}
+.view.on{display:grid}
+
+/* ===== vue Contrôle (A) ===== */
+#v-ctl{grid-template-columns:1fr 330px;grid-template-rows:1fr 180px}
+.map{position:relative;overflow:hidden;background:radial-gradient(ellipse at 60% 50%,#0b3236 0%,var(--bg) 70%)}
+.map svg{width:100%;height:calc(100% - 44px)}
+.flow{fill:none;stroke-dasharray:6 6;animation:dash 1.2s linear infinite}
+.peek{grid-row:1/3;grid-column:2;border-left:1px solid var(--line);background:var(--bg2);overflow:auto}
+.peek .in{padding:0 16px 16px}
+.peek .ttl{font-family:var(--serif);font-size:1.15rem;color:#fff;margin:6px 0 8px}
+.peek dl{display:grid;grid-template-columns:auto 1fr;gap:5px 12px;margin:10px 0;font-size:.86rem}
+.peek dt{color:var(--mute)} .peek dd{margin:0;font-family:var(--mono);font-size:.82rem}
+.why{background:var(--surf);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:.88rem;line-height:1.45}
+.peek .acts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.peek .acts .wide{grid-column:1/3}
+.spark{margin-top:16px}
+.spark small{color:var(--mute);font-size:.8rem}
+.log{border-top:1px solid var(--line);background:#020d0f;overflow:hidden}
+.log pre{margin:0;padding:0 16px;font-family:var(--mono);font-size:.78rem;line-height:1.6;color:#8fb9b4;height:130px;overflow:hidden}
+.log pre span{display:block;animation:rise .4s both}
+.log .w{color:var(--high)} .log .c{color:var(--crit)} .log .t{color:var(--teal)}
+
+/* ===== vue Enquête (B) ===== */
+#v-enq{display:none;overflow:auto;padding:0 28px 32px}
+#v-enq.on{display:block}
+.crumb{display:flex;align-items:center;gap:10px;padding:16px 0 0;font-size:.88rem;color:var(--mute)}
+.crumb button{background:none;border:0;color:var(--teal);cursor:pointer;font-size:.88rem;padding:0}
+.b-head{display:flex;gap:24px;align-items:flex-end;padding:14px 0 18px;flex-wrap:wrap}
+.b-head h2{font-family:var(--serif);font-size:2.1rem;line-height:1.1;margin:0;color:#fff;font-weight:700;max-width:22ch}
+.b-head p{margin:8px 0 0;color:var(--mute)}
+.b-head .right{margin-left:auto;text-align:right}
+.b-head .right code{font-size:.95rem}
+.sevbig{font-family:var(--serif);font-size:1.05rem;color:var(--crit);display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:6px}
+.chain{display:grid;grid-template-columns:repeat(7,1fr);margin:4px 0 24px}
+.step{position:relative;padding:14px 10px 0 0;font-size:.85rem;color:var(--mute)}
+.step::before{content:"";position:absolute;top:0;left:0;right:0;height:4px;background:var(--line)}
+.step.done::before{background:var(--teal)} .step.now::before{background:linear-gradient(90deg,var(--teal),var(--human))}
+.step b{display:block;color:var(--ink);font-size:.92rem;margin-bottom:2px}
+.step.done b{color:var(--teal)} .step.now b{color:var(--human)}
+.step small{font-family:var(--mono);font-size:.74rem}
+.b-grid{display:grid;grid-template-columns:1.05fr 1fr;gap:20px}
+.card{background:var(--surf);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.card h4{font-family:var(--serif);font-size:1.05rem;color:var(--teal);margin:0 0 4px}
+.card p.s{margin:0 0 10px;color:var(--mute);font-size:.85rem}
+.tl{list-style:none;margin:8px 0 0;padding:0;position:relative}
+.tl::before{content:"";position:absolute;left:62px;top:6px;bottom:6px;width:2px;background:var(--line)}
+.tl li{display:grid;grid-template-columns:52px 22px 1fr;gap:0 10px;padding:6px 0;font-size:.9rem;align-items:start}
+.tl time{font-family:var(--mono);font-size:.78rem;color:var(--mute);padding-top:2px;text-align:right}
+.tl i{width:12px;height:12px;border-radius:50%;border:2px solid var(--low);background:var(--bg);margin:3px 0 0 3px;position:relative;z-index:1}
+.tl li.f i{border-color:var(--crit)} .tl li.s i{border-color:var(--high);background:var(--high)} .tl li.d i{border-color:var(--teal);background:var(--teal)}
+.burst{display:flex;gap:3px;margin:4px 0 2px 84px}
+.burst span{width:9px;height:22px;border-radius:2px;background:var(--crit);opacity:.85}
+.expl{font-size:1rem;line-height:1.6}
+.expl mark{background:rgba(111,214,204,.14);color:#fff;border-bottom:1px dashed var(--teal);padding:0 2px}
+.checks{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 2px}
+.checks span{font-size:.78rem;color:var(--ok);border:1px solid rgba(52,211,153,.4);border-radius:6px;padding:3px 8px}
+.pos{position:relative;height:46px;margin-top:10px;border-radius:8px;background:linear-gradient(90deg,rgba(248,113,113,.25),rgba(248,113,113,.05) 45%,rgba(94,200,192,.08) 52%,rgba(94,200,192,.2));border:1px solid var(--line)}
+.pos .th{position:absolute;top:-4px;bottom:-4px;left:50%;border-left:2px dashed var(--ink)}
+.pos .me{position:absolute;top:50%;left:12%;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:var(--human);box-shadow:0 0 0 4px rgba(245,165,36,.25)}
+.pos .lab{position:absolute;bottom:-20px;font-size:.74rem;color:var(--mute)}
+.pb{list-style:none;padding:0;margin:0;counter-reset:p}
+.pb li{counter-increment:p;display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:.92rem}
+.pb li::before{content:counter(p);flex:none;width:22px;height:22px;border-radius:50%;background:var(--surf2);color:var(--teal);font-size:.78rem;display:grid;place-items:center;font-weight:700}
+.pb li em{margin-left:auto;font-style:normal;font-size:.76rem;color:var(--mute)}
+.dec{margin-top:20px;background:linear-gradient(180deg,rgba(245,165,36,.08),transparent);border:1px solid rgba(245,165,36,.45);border-radius:14px;padding:16px 18px}
+.dec h4{color:var(--human)}
+.dec textarea{width:100%;min-height:70px;background:var(--bg);border:1px solid var(--line);border-radius:8px;color:var(--ink);padding:10px;font-family:inherit;font-size:.95rem;resize:vertical}
+.dec .row{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap}
+
+/* ===== vue Observatoire (C) ===== */
+#v-obs{display:none;overflow:auto;padding:20px 28px 32px}
+#v-obs.on{display:block}
+.c-hero{display:grid;grid-template-columns:1fr 280px;gap:20px}
+.c-big{display:flex;flex-direction:column;gap:12px}
+.c-stat{background:var(--surf);border:1px solid var(--line);border-radius:14px;padding:13px 16px}
+.c-stat small{color:var(--mute);font-size:.82rem}
+.c-stat .ba{display:flex;align-items:baseline;gap:10px;margin-top:4px}
+.c-stat .ba s{color:var(--mute);font-family:var(--serif);font-size:1.05rem}
+.c-stat .ba b{font-family:var(--serif);font-size:1.9rem;color:#fff}
+.c-stat .ba em{font-style:normal;color:var(--ok);font-size:.85rem;margin-left:auto}
+.legend{display:flex;gap:16px;font-size:.8rem;color:var(--mute);margin-top:6px;flex-wrap:wrap}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+.c-row{display:grid;grid-template-columns:1.3fr 1fr;gap:20px;margin-top:20px}
+.hm{display:grid;grid-template-columns:70px repeat(24,1fr);gap:3px;font-size:.72rem;color:var(--mute);align-items:center}
+.hm b{font-weight:400;text-align:right;padding-right:6px}
+.hm span{aspect-ratio:1;border-radius:3px}
+.hm .hx{text-align:center}
+.topl{list-style:none;margin:0;padding:0}
+.topl li{display:grid;grid-template-columns:130px 1fr 40px;gap:10px;align-items:center;padding:7px 0;font-size:.86rem;border-top:1px solid var(--line)}
+.topl code{color:var(--ink)}
+.topl .bar{height:8px;border-radius:4px;background:var(--surf2);overflow:hidden}
+.topl .bar i{display:block;height:100%;border-radius:4px}
+.topl b{text-align:right;font-family:var(--mono);font-weight:400}
+
+@media (max-width:1000px){
+  .app{grid-template-columns:1fr;grid-template-rows:auto;height:auto}
+  .rail{grid-row:auto;grid-column:1;flex-direction:row;justify-content:center;padding:6px;position:sticky;top:0;z-index:5}
+  .rail .logo{display:none}
+  .top,.kpis,.queue,.main{grid-column:1;grid-row:auto}
+  .kpis{grid-template-columns:repeat(2,1fr)} .queue{max-height:300px}
+  #v-ctl{grid-template-columns:1fr;grid-template-rows:340px auto auto} .peek{grid-row:auto;grid-column:1}
+  .b-grid,.c-hero,.c-row{grid-template-columns:1fr} .chain{grid-template-columns:repeat(2,1fr);row-gap:14px}
+  #v-enq,#v-obs{padding:0 16px 24px}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="rail" aria-label="Vues">
+    <div class="logo">C</div>
+    <button data-v="ctl" aria-current="true"><span>◉</span>Contrôle</button>
+    <button data-v="enq"><span>✓</span>Enquête<b>3</b></button>
+    <button data-v="obs"><span>◭</span>Analyse</button>
+    <button data-v="aud" title="Journal d'audit (inchangé)"><span>⛓</span>Audit</button>
+  </nav>
+
+  <header class="top">
+    <h1>CyberTron<span id="vname">Salle de contrôle</span></h1>
+    <span class="chip live" style="color:var(--ok)"><i class="dot"></i>En direct · 160 lignes/s</span>
+    <div class="prog" title="Journée rejouée : 58 %"><i></i></div>
+    <span class="clock" id="clock">14:32:07</span>
+  </header>
+
+  <div class="kpis">
+    <div class="kpi"><small>Incidents ouverts</small><b>14</b></div>
+    <div class="kpi h"><small>À valider par un humain</small><b>3</b></div>
+    <div class="kpi"><small>Précision</small><s>85,7 %</s><b>100 %</b></div>
+    <div class="kpi"><small>Faux positifs</small><s>1,22 %</s><b>0,15 %</b></div>
+    <div class="kpi"><small>Rappel · latence</small><b>100 %</b><em>10 ms</em></div>
+  </div>
+
+  <aside class="queue">
+    <h3 class="ph">File d'incidents <small>tri : gravité</small></h3>
+    <button class="item sel"><i style="background:var(--crit)"></i><div><b>Force brute réussie</b><span>admin · <code>203.0.113.45</code></span><br><span class="wait">● à valider</span></div><time>14:31</time></button>
+    <button class="item"><i style="background:var(--crit)"></i><div><b>Connexion après 7 échecs</b><span>j.martin · <code>198.51.100.23</code></span><br><span class="wait">● à valider</span></div><time>14:28</time></button>
+    <button class="item"><i style="background:var(--high)"></i><div><b>Rafale d'échecs SSH</b><span>root · <code>203.0.113.77</code></span></div><time>14:22</time></button>
+    <button class="item"><i style="background:var(--high)"></i><div><b>Anomalie ML · auth</b><span>score −0,42 · <code>192.0.2.14</code></span><br><span class="wait">● à valider</span></div><time>14:15</time></button>
+    <button class="item"><i style="background:var(--mid)"></i><div><b>Volume web inhabituel</b><span>/login · <code>198.51.100.9</code></span></div><time>14:03</time></button>
+    <button class="item"><i style="background:var(--mid)"></i><div><b>Anomalie ML · firewall</b><span>score −0,18 · <code>192.0.2.61</code></span></div><time>13:51</time></button>
+    <button class="item"><i style="background:var(--low)"></i><div><b>Port inhabituel</b><span>tcp/8443 · <code>10.0.4.12</code></span></div><time>13:40</time></button>
+  </aside>
+
+  <main class="main">
+    <!-- ===== Contrôle ===== -->
+    <section class="view on" id="v-ctl">
+      <div class="map">
+        <h3 class="ph">Flux observés <small>externe → interne, dernière minute</small></h3>
+        <svg viewBox="0 0 800 420" preserveAspectRatio="xMidYMid meet" aria-label="Carte des flux">
+          <defs><pattern id="g" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" fill="none" stroke="#0f3a40"/></pattern></defs>
+          <rect width="800" height="420" fill="url(#g)" opacity=".6"/>
+          <text x="60" y="30" fill="#7FA9A5" font-size="12">Sources externes</text>
+          <text x="640" y="30" fill="#7FA9A5" font-size="12">Actifs internes</text>
+          <g id="flows"></g>
+        </svg>
+      </div>
+      <aside class="peek">
+        <h3 class="ph">Aperçu</h3>
+        <div class="in">
+          <span class="chip" style="color:var(--crit)">Critique</span>
+          <span class="chip" style="color:var(--human);margin-left:4px">À valider</span>
+          <div class="ttl">Force brute réussie sur admin</div>
+          <dl>
+            <dt>Ticket</dt><dd>TCK-69CE352E</dd>
+            <dt>Règle</dt><dd>R-BF-02</dd>
+            <dt>Source</dt><dd>203.0.113.45</dd>
+            <dt>Échecs</dt><dd>12 en 48 s</dd>
+            <dt>Score ML</dt><dd>−0,57 (seuil −0,03)</dd>
+          </dl>
+          <div class="why">12 échecs en 48 s sur <b>admin</b>, puis une connexion réussie. Le playbook propose de bloquer l'IP.</div>
+          <div class="acts">
+            <button class="btn ok wide" data-go="enq">Ouvrir le dossier</button>
+            <button class="btn no">Rejeter</button>
+            <button class="btn esc">Escalader</button>
+          </div>
+          <div class="spark">
+            <small>Score de la source sur 10 min</small>
+            <svg viewBox="0 0 300 70" style="width:100%"><line x1="0" x2="300" y1="30" y2="30" stroke="#D6ECE9" stroke-dasharray="4 4" opacity=".6"/><polyline fill="none" stroke="#5EC8C0" stroke-width="2" points="0,18 30,16 60,20 90,17 120,22 150,19 180,26 210,38 240,52 270,58 300,64"/><circle cx="300" cy="64" r="4" fill="#F5A524"/></svg>
+          </div>
+        </div>
+      </aside>
+      <div class="log">
+        <h3 class="ph">Journal brut</h3>
+        <pre id="log"></pre>
+      </div>
+    </section>
+
+    <!-- ===== Enquête ===== -->
+    <section class="view" id="v-enq">
+      <div class="crumb"><button data-go="ctl">← Salle de contrôle</button><span>/ TCK-69CE352E</span></div>
+      <div class="b-head">
+        <div>
+          <h2>Quelqu'un a forcé le compte admin, puis il est entré</h2>
+          <p>srv-auth-01 · détecté à 14:31:52, il y a 40 secondes</p>
+        </div>
+        <div class="right"><code>TCK-69CE352E</code><div class="sevbig"><i class="dot"></i>Gravité critique</div></div>
+      </div>
+      <div class="chain" aria-label="Chaîne de traitement">
+        <div class="step done"><b>Journal reçu</b><small>14:31:52.004</small></div>
+        <div class="step done"><b>Signature</b><small>R-BF-02</small></div>
+        <div class="step done"><b>Score ML</b><small>−0,57</small></div>
+        <div class="step done"><b>Explication</b><small>vérifiée</small></div>
+        <div class="step done"><b>Playbook</b><small>PB-BRUTE</small></div>
+        <div class="step now"><b>Validation humaine</b><small>en attente</small></div>
+        <div class="step"><b>Audit</b><small>—</small></div>
+      </div>
+      <div class="b-grid">
+        <div>
+          <div class="card">
+            <h4>Ce qui s'est passé</h4>
+            <ul class="tl">
+              <li class="f"><time>14:31:04</time><i></i><div>Premier échec sur <code>admin</code> depuis <code>203.0.113.45</code></div></li>
+              <li class="f"><time>14:31:05</time><i></i><div>Échecs répétés, environ un toutes les 4 secondes</div></li>
+            </ul>
+            <div class="burst" aria-label="12 échecs"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+            <ul class="tl">
+              <li class="f"><time>14:31:51</time><i></i><div>12<sup>e</sup> échec. La règle R-BF-01 se déclenche</div></li>
+              <li class="s"><time>14:31:52</time><i></i><div><b>Connexion réussie</b>. La règle R-BF-02 se déclenche</div></li>
+              <li class="d"><time>14:31:52</time><i></i><div>Incident créé, mis en attente de validation</div></li>
+            </ul>
+          </div>
+          <div class="card" style="margin-top:20px">
+            <h4>Où se place cet épisode pour le modèle</h4>
+            <p class="s">Le point ambre est loin à gauche du seuil : très éloigné de l'activité normale.</p>
+            <div class="pos"><span class="th"></span><span class="me" title="−0,57"></span><span class="lab" style="left:0">anormal</span><span class="lab" style="left:50%;transform:translateX(-50%)">seuil −0,03</span><span class="lab" style="right:0">normal</span></div>
+            <div style="height:16px"></div>
+          </div>
+        </div>
+        <div>
+          <div class="card">
+            <h4>Explication de l'agent</h4>
+            <div class="expl">L'adresse externe <mark>203.0.113.45</mark> a tenté <mark>12</mark> connexions sur le compte <mark>admin</mark> en <mark>48 secondes</mark>, toutes refusées, puis a réussi à se connecter. Ce schéma correspond à un mot de passe deviné par essais successifs.</div>
+            <div class="checks"><span>✓ IP présente dans les journaux</span><span>✓ 12 échecs comptés</span><span>✓ compte admin confirmé</span><span>✓ aucun fait inventé</span></div>
+          </div>
+          <div class="card" style="margin-top:20px">
+            <h4>Actions proposées</h4>
+            <ol class="pb">
+              <li>Bloquer <code>203.0.113.45</code> sur le pare-feu<em>simulé</em></li>
+              <li>Fermer les sessions ouvertes de admin<em>simulé</em></li>
+              <li>Forcer la réinitialisation du mot de passe<em>simulé</em></li>
+            </ol>
+          </div>
+          <div class="dec">
+            <h4>Votre décision</h4>
+            <textarea placeholder="Justification obligatoire, par exemple : IP inconnue, aucun accès admin prévu aujourd'hui."></textarea>
+            <div class="row">
+              <button class="btn ok">Approuver et exécuter</button>
+              <button class="btn no">Rejeter comme faux positif</button>
+              <button class="btn esc">Escalader</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== Analyse ===== -->
+    <section class="view" id="v-obs">
+      <div class="c-hero">
+        <div class="card">
+          <h4>Score d'anomalie au fil de la journée</h4>
+          <p class="s">Chaque point est une fenêtre de 60 s. Sous la ligne de seuil, la fenêtre est jugée anormale. Clic sur un point = ouvrir le dossier.</p>
+          <svg id="scatter" viewBox="0 0 900 300" style="width:100%;height:auto" aria-label="Nuage de scores"></svg>
+          <div class="legend">
+            <span><i style="background:var(--mint)"></i>normal</span>
+            <span><i style="background:var(--crit)"></i>anomalie confirmée</span>
+            <span><i style="background:var(--human)"></i>en attente de validation</span>
+          </div>
+        </div>
+        <div class="c-big">
+          <div class="c-stat"><small>Précision</small><div class="ba"><s>85,7 %</s><b>100 %</b><em>+14,3 pts</em></div></div>
+          <div class="c-stat"><small>Taux de faux positifs</small><div class="ba"><s>1,22 %</s><b>0,15 %</b><em>÷ 8</em></div></div>
+          <div class="c-stat"><small>Rappel</small><div class="ba"><s>100 %</s><b>100 %</b><em>stable</em></div></div>
+          <p style="margin:0;color:var(--mute);font-size:.82rem">Valeur barrée : avant adaptation du modèle. Journée de test.</p>
+        </div>
+      </div>
+      <div class="c-row">
+        <div class="card">
+          <h4>Activité suspecte par heure et par source</h4>
+          <p class="s">Plus la case est claire, plus il y a d'alertes.</p>
+          <div class="hm" id="hm"></div>
+        </div>
+        <div class="card">
+          <h4>Adresses les plus actives</h4>
+          <p class="s">Nombre d'alertes sur la journée</p>
+          <ul class="topl">
+            <li><code>203.0.113.45</code><span class="bar"><i style="width:100%;background:var(--crit)"></i></span><b>42</b></li>
+            <li><code>198.51.100.23</code><span class="bar"><i style="width:71%;background:var(--crit)"></i></span><b>30</b></li>
+            <li><code>203.0.113.77</code><span class="bar"><i style="width:52%;background:var(--high)"></i></span><b>22</b></li>
+            <li><code>192.0.2.14</code><span class="bar"><i style="width:33%;background:var(--high)"></i></span><b>14</b></li>
+            <li><code>198.51.100.9</code><span class="bar"><i style="width:21%;background:var(--mid)"></i></span><b>9</b></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+const NAMES={ctl:'Salle de contrôle',enq:"Dossier d'enquête",obs:'Analyse',aud:'Salle de contrôle'};
+function go(v){
+  if(v==='aud') v='ctl';
+  document.querySelectorAll('.rail button').forEach(b=>b.setAttribute('aria-current',b.dataset.v===v));
+  document.querySelectorAll('.view').forEach(s=>s.classList.toggle('on',s.id==='v-'+v));
+  document.getElementById('vname').textContent=NAMES[v];
+  history.replaceState(null,'','#'+v);
+}
+document.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>go(b.dataset.v));
+document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));
+document.querySelectorAll('.item').forEach(b=>b.onclick=()=>{document.querySelectorAll('.item').forEach(x=>x.classList.toggle('sel',x===b));go('enq');});
+const h=location.hash.slice(1); if(NAMES[h]) go(h);
+
+let seed=7; const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+const NS='http://www.w3.org/2000/svg';
+const el=(t,a)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);return e;};
+
+(function(){
+  const g=document.getElementById('flows');
+  const src=[['203.0.113.45','#F87171',3.2],['198.51.100.23','#F87171',2.4],['203.0.113.77','#FB923C',1.8],['192.0.2.14','#FB923C',1.2],['198.51.100.9','#FACC15',1],['192.0.2.61','#94A3B8',.8]];
+  const dst=['srv-auth-01','srv-web-02','fw-edge','srv-db-01'];
+  const links=[[0,0],[1,0],[2,0],[3,1],[4,1],[5,2],[0,2],[3,3]];
+  const sy=i=>70+i*60, dy=i=>100+i*80;
+  links.forEach(([s,d])=>{const [,c,w]=src[s];g.appendChild(el('path',{d:`M180 ${sy(s)} C 400 ${sy(s)}, 420 ${dy(d)}, 630 ${dy(d)}`,class:'flow',stroke:c,'stroke-width':w,opacity:.8,style:`animation-duration:${1.6-w*.25}s`}));});
+  src.forEach(([ip,c],i)=>{g.appendChild(el('circle',{cx:170,cy:sy(i),r:7,fill:c}));const t=el('text',{x:156,y:sy(i)+4,fill:'#D6ECE9','font-size':12,'text-anchor':'end','font-family':'Consolas'});t.textContent=ip;g.appendChild(t);});
+  dst.forEach((n,i)=>{g.appendChild(el('rect',{x:630,y:dy(i)-16,width:130,height:32,rx:8,fill:'#0F2F33',stroke:i===0?'#F87171':'#16424A'}));const t=el('text',{x:695,y:dy(i)+5,fill:'#D6ECE9','font-size':13,'text-anchor':'middle'});t.textContent=n;g.appendChild(t);});
+})();
+
+(function(){
+  const pre=document.getElementById('log');
+  const L=[['','sshd[2211]: Failed password for admin from 203.0.113.45 port 50122'],['w','R-BF-01 déclenchée · admin · 203.0.113.45 · 5 échecs/60 s'],['','sshd[2214]: Failed password for admin from 203.0.113.45 port 50131'],['','nginx: 198.51.100.9 "POST /login" 401'],['c','R-BF-02 déclenchée · connexion réussie après 12 échecs'],['t','Incident TCK-69CE352E créé · en attente de validation'],['','fw: ALLOW tcp 192.0.2.61:51022 -> 10.0.4.12:8443'],['','sshd[2230]: Accepted password for deploy from 10.0.2.8']];
+  let i=0; const push=()=>{const [c,t]=L[i++%L.length];const s=document.createElement('span');if(c)s.className=c;s.textContent=new Date().toTimeString().slice(0,8)+'  '+t;pre.appendChild(s);while(pre.children.length>6)pre.removeChild(pre.firstChild);};
+  for(let k=0;k<6;k++)push(); setInterval(push,1300);
+  setInterval(()=>document.getElementById('clock').textContent=new Date().toTimeString().slice(0,8),1000);
+})();
+
+(function(){
+  const s=document.getElementById('scatter'),W=900,B=270,T=12,L=44;
+  const y=v=>T+(0.6-v)/1.4*(B-T);
+  for(let v=0.6;v>=-0.81;v-=0.2){s.appendChild(el('line',{x1:L,x2:W,y1:y(v),y2:y(v),stroke:'#0f3a40'}));const t=el('text',{x:L-8,y:y(v)+4,fill:'#7FA9A5','font-size':11,'text-anchor':'end'});t.textContent=(Math.abs(v)<.01?0:v).toFixed(1).replace('.',',');s.appendChild(t);}
+  for(let hh=0;hh<=24;hh+=4){const t=el('text',{x:L+hh/24*(W-L),y:B+20,fill:'#7FA9A5','font-size':11,'text-anchor':'middle'});t.textContent=hh+' h';s.appendChild(t);}
+  s.appendChild(el('rect',{x:L,y:y(-0.03),width:W-L,height:B-y(-0.03),fill:'rgba(248,113,113,.06)'}));
+  for(let i=0;i<520;i++){const x=L+rnd()*(W-L);s.appendChild(el('circle',{cx:x,cy:y(0.12+0.3*rnd()-0.12*rnd()),r:2.4,fill:'#5EC8C0',opacity:.55}));}
+  [[14.53,-.57,'h'],[14.47,-.49,'c'],[14.36,-.31,'c'],[14.25,-.42,'h'],[9.2,-.22,'c'],[3.1,-.12,'c'],[13.85,-.18,'h'],[20.4,-.27,'c'],[14.1,-.66,'c']].forEach(([hh,v,k])=>{const c=el('circle',{cx:L+hh/24*(W-L),cy:y(v),r:6,fill:k==='h'?'#F5A524':'#F87171',stroke:'#041416','stroke-width':2,style:'cursor:pointer'});c.onclick=()=>go('enq');s.appendChild(c);});
+  s.appendChild(el('line',{x1:L,x2:W,y1:y(-0.03),y2:y(-0.03),stroke:'#D6ECE9','stroke-dasharray':'6 5'}));
+  const t=el('text',{x:W-6,y:y(-0.03)-6,fill:'#D6ECE9','font-size':11,'text-anchor':'end'});t.textContent='seuil −0,03';s.appendChild(t);
+  const c=el('text',{x:L+14.53/24*(W-L)+10,y:y(-.57)+4,fill:'#F5A524','font-size':12});c.textContent='TCK-69CE352E';s.appendChild(c);
+})();
+
+(function(){
+  const hm=document.getElementById('hm'),rows=['auth','web','firewall'],peak={auth:[14,9,3],web:[14,11,20],firewall:[13,20,2]};
+  let html='<b></b>';for(let hh=0;hh<24;hh++)html+=`<span class="hx">${hh%3===0?hh:''}</span>`;
+  rows.forEach(r=>{html+=`<b>${r}</b>`;for(let hh=0;hh<24;hh++){let v=rnd()*0.18;peak[r].forEach((p,j)=>{v+=Math.max(0,(j?0.55:1)-Math.abs(hh-p)*0.32);});v=Math.min(1,v);html+=`<span title="${r} ${hh} h" style="background:rgba(111,214,204,${(0.06+v*0.9).toFixed(2)})"></span>`;}});
+  hm.innerHTML=html;
+})();
+</script>
+</body>
+</html>

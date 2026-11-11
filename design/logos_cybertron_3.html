@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CyberTron – Logos mélangés</title>
+<style>
+:root{
+  --bg:#041416; --bg2:#06191C; --surf:#0A2427; --surf2:#0F2F33; --line:#1C4A50;
+  --teal:#6FD6CC; --mint:#5EC8C0; --ink:#D6ECE9; --mute:#8DB2AE;
+  --human:#F5A524; --crit:#F87171;
+  --serif:Cambria, Georgia, serif; --sans:Calibri, "Segoe UI", sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans)}
+.wrap{max-width:1280px;margin:0 auto;padding:24px 20px 48px}
+header.page{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content:space-between;margin-bottom:22px}
+header.page h1{font-family:var(--serif);font-size:1.9rem;margin:0;color:#fff}
+header.page p{margin:6px 0 0;color:var(--mute);max-width:62ch;line-height:1.45}
+.states{display:flex;gap:6px;flex-wrap:wrap;background:var(--bg2);border:1px solid var(--line);border-radius:999px;padding:5px}
+.states button{border:0;background:transparent;color:var(--mute);padding:7px 14px;border-radius:999px;cursor:pointer;font:inherit;font-size:.9rem}
+.states button[aria-pressed=true]{background:var(--surf2);color:#fff}
+.states button i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;vertical-align:1px}
+.states button:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:20px}
+.card{background:var(--surf);border:1px solid var(--line);border-radius:16px;overflow:hidden;display:flex;flex-direction:column}
+.card.wide{grid-column:1/-1}
+.card.wide .inner{display:grid;grid-template-columns:1fr 1fr}
+.card.wide .body{border-top:0;border-left:1px solid var(--line)}
+.stage{position:relative;height:300px;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 55%,#0b3236 0%,var(--bg) 72%)}
+.stage svg.logo{width:190px;height:190px;overflow:visible}
+.tag{position:absolute;top:14px;left:16px;font-family:var(--serif);font-size:1.25rem;color:#fff}
+.tag small{display:block;font-family:var(--sans);font-size:.82rem;color:var(--mute);margin-top:2px}
+.mix{position:absolute;top:16px;right:16px;display:flex;gap:6px;align-items:center;color:var(--mute);font-size:.8rem}
+.mix span{border:1px solid var(--line);border-radius:999px;padding:2px 9px;color:var(--ink)}
+.body{padding:16px 18px 18px;border-top:1px solid var(--line);display:grid;gap:14px;align-content:start}
+.body p{margin:0;line-height:1.5;font-size:.95rem}
+.body p b{color:var(--teal)}
+.uses{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.lock{display:flex;align-items:center;gap:10px;background:#020d0f;border:1px solid var(--line);border-radius:10px;padding:8px 14px 8px 10px}
+.lock svg{width:34px;height:34px;overflow:visible}
+.lock b{font-family:var(--serif);font-size:1.25rem;color:#fff}
+.lock span{color:var(--mute);font-size:.85rem;margin-left:4px}
+.fav{display:flex;gap:10px;align-items:center;color:var(--mute);font-size:.8rem}
+.fav svg{width:20px;height:20px;background:#020d0f;border-radius:5px;padding:2px;overflow:visible}
+.fav svg.f32{width:32px;height:32px;border-radius:7px;padding:3px}
+.anim{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:.88rem;color:var(--mute)}
+.anim li b{color:var(--ink)}
+
+body{--acc:var(--teal)}
+body[data-state=detect]{--acc:var(--crit)}
+body[data-state=human]{--acc:var(--human)}
+.acc-stroke{stroke:var(--acc);transition:stroke .5s}
+.acc-fill{fill:var(--acc);transition:fill .5s}
+.tb{transform-box:fill-box;transform-origin:center}
+@keyframes breathe{50%{transform:scale(1.35);opacity:.65}}
+@keyframes glow{0%{filter:none}40%{filter:drop-shadow(0 0 7px #6FD6CC)}100%{filter:none}}
+@keyframes flick{50%{opacity:.3}}
+
+/* éléments partagés */
+.track{fill:none;stroke:#16454B;stroke-width:9;stroke-linecap:round;stroke-linejoin:round}
+.lit{fill:none;stroke:var(--teal);stroke-width:5;stroke-linecap:round;stroke-linejoin:round}
+.tbar{fill:none;stroke:#fff;stroke-width:5.5;stroke-linecap:round}
+.node{fill:var(--bg);stroke:var(--teal);stroke-width:2.4}
+.human{fill:var(--human);transition:fill .5s}
+.ok{fill:none;stroke:#032a2d;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;opacity:0;transition:opacity .4s .2s}
+.sig{fill:none;stroke:#CFFAF5;stroke-width:5.5;stroke-linecap:round;stroke-dasharray:7 60;filter:drop-shadow(0 0 3px #5EC8C0)}
+body[data-state=sealed] .human{fill:var(--teal)}
+body[data-state=sealed] .ok{opacity:1}
+
+/* ===== 10. Trace + monogramme (6 + 4) ===== */
+.l10 .lit{stroke-dasharray:160;animation:draw 4s ease-in-out infinite}
+.l10 .sig{animation:down10 4s ease-in infinite}
+.l10 .human{animation:hum10 4s ease-out infinite}
+@keyframes draw{0%{stroke-dashoffset:160}40%,85%{stroke-dashoffset:0}100%{stroke-dashoffset:-160}}
+@keyframes down10{0%,40%{stroke-dashoffset:60;opacity:0}42%{opacity:1}65%,100%{stroke-dashoffset:0;opacity:1}}
+@keyframes hum10{0%,63%{transform:scale(1)}70%{transform:scale(1.45)}80%,100%{transform:scale(1)}}
+body[data-state=detect] .l10 .lit{stroke:var(--crit);animation-duration:1.3s}
+body[data-state=detect] .l10 .sig{stroke:var(--crit);animation-duration:1.3s}
+body[data-state=detect] .l10 .human{animation-duration:1.3s}
+body[data-state=human] .l10 .lit{animation:none;stroke-dashoffset:0;stroke:var(--human)}
+body[data-state=human] .l10 .sig{animation:none;stroke-dasharray:none;stroke:var(--human);opacity:.7}
+body[data-state=human] .l10 .human{animation:breathe 1.6s ease-in-out infinite}
+body[data-state=sealed] .l10 .lit{animation:glow 1.2s ease-out both;stroke-dashoffset:0}
+body[data-state=sealed] .l10 .sig,body[data-state=sealed] .l10 .human{animation:none}
+
+/* ===== 11. Radar + pouls (2 + 7) ===== */
+.l11 .ring{fill:none;stroke:var(--teal);stroke-width:7;stroke-linecap:round}
+.l11 .grid{fill:none;stroke:var(--mint);stroke-width:1.1;opacity:.3}
+.l11 .sweep{transform-origin:50px 50px;animation:spin 4s linear infinite}
+.l11 .base{fill:none;stroke:#2A6A70;stroke-width:3.2;stroke-linejoin:round;stroke-linecap:round}
+.l11 .ecg{fill:none;stroke:var(--teal);stroke-width:3.8;stroke-linejoin:round;stroke-linecap:round;stroke-dasharray:22 110;
+          filter:drop-shadow(0 0 3px #5EC8C0);animation:ecg 2s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes ecg{from{stroke-dashoffset:132}to{stroke-dashoffset:0}}
+body[data-state=detect] .l11 .ecg{stroke:var(--crit);animation-duration:.75s;stroke-dasharray:38 94}
+body[data-state=detect] .l11 .sweep{animation-duration:1.4s}
+body[data-state=human] .l11 .sweep{animation-play-state:paused}
+body[data-state=human] .l11 .ecg{animation:none;stroke-dasharray:none;stroke:var(--human)}
+body[data-state=human] .l11 .end{animation:breathe 1.6s ease-in-out infinite}
+body[data-state=sealed] .l11 .ecg{animation:none;stroke-dasharray:none}
+body[data-state=sealed] .l11 .ring{animation:glow 1.2s ease-out both}
+
+/* ===== 12. Bouclier + trace (1 + 6) ===== */
+.l12 .shield{fill:rgba(15,47,51,.6);stroke:var(--mint);stroke-width:3.2;stroke-linejoin:round}
+.l12 .lit{stroke-dasharray:120;animation:draw12 3.4s ease-in-out infinite}
+.l12 .head{offset-path:path('M66 32 H44 L35 41 V59 L44 68 H66');animation:head12 3.4s ease-in-out infinite;filter:drop-shadow(0 0 4px #CFFAF5)}
+@keyframes draw12{0%{stroke-dashoffset:120}55%,82%{stroke-dashoffset:0}100%{stroke-dashoffset:-120}}
+@keyframes head12{0%{offset-distance:0%;opacity:1}55%{offset-distance:100%;opacity:1}82%,100%{offset-distance:100%;opacity:0}}
+body[data-state=detect] .l12 .lit,body[data-state=detect] .l12 .head{animation-duration:1.1s}
+body[data-state=detect] .l12 .lit{stroke:var(--crit)}
+body[data-state=detect] .l12 .shield{stroke:var(--crit);animation:shake .35s 2}
+body[data-state=human] .l12 .lit{animation:none;stroke-dashoffset:0;stroke:var(--human)}
+body[data-state=human] .l12 .head{animation:none;offset-distance:100%}
+body[data-state=human] .l12 .head circle{animation:breathe 1.6s ease-in-out infinite}
+body[data-state=sealed] .l12 .shield{animation:glow 1.2s ease-out both}
+body[data-state=sealed] .l12 .lit{stroke-dashoffset:0;animation:none}
+body[data-state=sealed] .l12 .head{animation:none;offset-distance:100%}
+@keyframes shake{25%{transform:translateX(-2px)}75%{transform:translateX(2px)}}
+
+/* ===== 13. Chaîne + trace (3 + 6) ===== */
+.l13 .seg{fill:none;stroke:#16454B;stroke-width:8;stroke-linecap:round;animation:seg13 4.8s ease-in-out infinite}
+@keyframes seg13{0%,6%{stroke:#16454B}14%,72%{stroke:var(--teal)}86%,100%{stroke:#16454B}}
+.l13 .pin{fill:var(--bg);stroke:var(--mint);stroke-width:2}
+body[data-state=detect] .l13 .seg.last{animation:flick .5s steps(2) infinite;stroke:var(--crit)}
+body[data-state=human] .l13 .seg{animation:none;stroke:var(--teal)}
+body[data-state=human] .l13 .seg.h{stroke:var(--human);animation:flick 1.2s ease-in-out infinite}
+body[data-state=sealed] .l13 .seg{animation:none;stroke:var(--teal)}
+body[data-state=sealed] .l13 .grp{animation:glow 1.2s ease-out both}
+
+/* ===== 14. Radar + monogramme (2 + 4) ===== */
+.l14 .ring{fill:none;stroke:var(--teal);stroke-width:7;stroke-linecap:round}
+.l14 .sweep{transform-origin:50px 50px;animation:spin 4s linear infinite}
+.l14 .halo{fill:none;stroke:var(--human);stroke-width:1.6;transform-box:fill-box;transform-origin:center;animation:halo14 4s ease-out infinite}
+@keyframes halo14{0%,55%{opacity:0;transform:scale(.6)}60%{opacity:.9}90%,100%{opacity:0;transform:scale(2.6)}}
+body[data-state=detect] .l14 .sweep{animation-duration:1.4s}
+body[data-state=detect] .l14 .halo{stroke:var(--crit);animation-duration:1.4s}
+body[data-state=detect] .l14 .tbar{stroke:#FECACA}
+body[data-state=human] .l14 .sweep{animation-play-state:paused}
+body[data-state=human] .l14 .human{transform-box:fill-box;transform-origin:center;animation:breathe 1.6s ease-in-out infinite}
+body[data-state=sealed] .l14 .halo{animation:none;opacity:0}
+body[data-state=sealed] .l14 .ring{animation:glow 1.2s ease-out both}
+
+.fav svg *, .lock svg *{animation:none !important}
+.fav .sweep, .fav .grid, .fav .halo, .fav .sig, .fav .head, .lock .head, .lock .halo{display:none}
+.fav .lit, .lock .lit{stroke-dashoffset:0 !important}
+.fav .ecg, .lock .ecg{stroke-dasharray:none}
+
+@media (max-width:900px){ .grid{grid-template-columns:1fr} .card.wide .inner{grid-template-columns:1fr} .card.wide .body{border-left:0;border-top:1px solid var(--line)}
+  .stage{height:240px} .stage svg.logo{width:150px;height:150px} }
+@media (prefers-reduced-motion:reduce){ *{animation:none !important;transition:none !important} .lit{stroke-dashoffset:0 !important} .ecg{stroke-dasharray:none} .head{offset-distance:100%} }
+</style>
+</head>
+<body data-state="idle">
+<div class="wrap">
+  <header class="page">
+    <div>
+      <h1>Logos CyberTron, mélanges</h1>
+      <p>Cinq croisements entre les pistes précédentes, numérotés de 10 à 14. Chaque carte indique en haut à droite les logos d'origine. Le sélecteur rejoue les états de l'agent.</p>
+    </div>
+    <div class="states" role="group" aria-label="État de l'agent">
+      <button aria-pressed="true" data-s="idle"><i style="background:var(--teal)"></i>Veille</button>
+      <button aria-pressed="false" data-s="detect"><i style="background:var(--crit)"></i>Détection</button>
+      <button aria-pressed="false" data-s="human"><i style="background:var(--human)"></i>Validation humaine</button>
+      <button aria-pressed="false" data-s="sealed"><i style="background:var(--teal);box-shadow:0 0 0 2px #fff3"></i>Scellé</button>
+    </div>
+  </header>
+
+  <div class="grid">
+    <!-- 10 -->
+    <article class="card">
+      <div class="stage">
+        <div class="tag">10 · Trace agent<small>l'IA trace, l'humain valide</small></div>
+        <div class="mix"><span>6 · Trace</span>+<span>4 · Monogramme</span></div>
+        <svg class="logo l10" viewBox="0 0 100 100" aria-label="Logo trace agent"><g id="g10">
+          <path class="track" d="M78 22 H36 L22 36 V64 L36 78 H78"/>
+          <path class="lit" d="M78 22 H36 L22 36 V64 L36 78 H78"/>
+          <path class="tbar" d="M42 38 H72 M57 38 V60"/>
+          <path class="sig" d="M57 38 V60"/>
+          <circle class="node" cx="42" cy="38" r="4"/><circle class="node" cx="72" cy="38" r="4"/>
+          <circle class="human tb" cx="57" cy="66" r="5.6"/>
+          <path class="ok" d="M54 66 L56.2 68.2 L60.2 63.8"/>
+        </g></svg>
+      </div>
+      <div class="body">
+        <p><b>Le mélange :</b> le C anguleux et lumineux du 6, autour du T du 4. Les deux nœuds du T représentent l'agent et le point du bas représente l'humain. On garde la sobriété du 6 et le message du 4.</p>
+        <ul class="anim">
+          <li><b>Veille :</b> le C se dessine, puis un signal descend le T et le point humain réagit.</li>
+          <li><b>Détection :</b> tout s'accélère en rouge.</li>
+          <li><b>Validation :</b> le C et le T restent allumés en ambre, le point respire.</li>
+          <li><b>Scellé :</b> le C s'illumine et le point passe au teal avec une coche.</li>
+        </ul>
+        <div class="uses"><div class="lock"><svg class="l10" viewBox="0 0 100 100" data-src="g10"></svg><b>CyberTron</b><span>Salle de contrôle</span></div>
+          <div class="fav"><svg class="f32 l10" viewBox="0 0 100 100" data-src="g10"></svg><svg class="l10" viewBox="0 0 100 100" data-src="g10"></svg>icône d'onglet</div></div>
+      </div>
+    </article>
+
+    <!-- 11 -->
+    <article class="card">
+      <div class="stage">
+        <div class="tag">11 · Radar cardiaque<small>surveiller et ressentir</small></div>
+        <div class="mix"><span>2 · Radar</span>+<span>7 · Pouls</span></div>
+        <svg class="logo l11" viewBox="0 0 100 100" aria-label="Logo radar cardiaque"><defs>
+          <linearGradient id="sw11" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#6FD6CC" stop-opacity="0"/><stop offset="1" stop-color="#6FD6CC" stop-opacity=".35"/></linearGradient>
+        </defs><g id="g11">
+          <circle class="grid" cx="50" cy="50" r="26"/><circle class="grid" cx="50" cy="50" r="13"/>
+          <g class="sweep"><path d="M50 50 L50 12 A38 38 0 0 1 76.9 23.1 Z" fill="url(#sw11)"/></g>
+          <path class="ring" d="M83 33 A38 38 0 1 0 83 67"/>
+          <path class="base" d="M20 52 H36 L42 36 L50 68 L56 44 L60 52 H86"/>
+          <path class="ecg" d="M20 52 H36 L42 36 L50 68 L56 44 L60 52 H86"/>
+          <circle class="end acc-fill tb" cx="86" cy="52" r="4.6"/>
+        </g></svg>
+      </div>
+      <div class="body">
+        <p><b>Le mélange :</b> l'anneau ouvert et le faisceau du radar 2, traversés par le pouls du 7. Le radar surveille, et le pouls montre que le réseau est vivant. Le tracé sort du C par l'ouverture, côté droit.</p>
+        <ul class="anim">
+          <li><b>Veille :</b> le faisceau tourne en fond, un battement calme parcourt le tracé.</li>
+          <li><b>Détection :</b> le pouls s'emballe en rouge et le faisceau accélère.</li>
+          <li><b>Validation :</b> le faisceau s'arrête, le tracé se fige en ambre et le point final pulse.</li>
+          <li><b>Scellé :</b> le tracé se stabilise et l'anneau s'illumine.</li>
+        </ul>
+        <div class="uses"><div class="lock"><svg class="l11" viewBox="0 0 100 100" data-src="g11"></svg><b>CyberTron</b><span>Salle de contrôle</span></div>
+          <div class="fav"><svg class="f32 l11" viewBox="0 0 100 100" data-src="g11"></svg><svg class="l11" viewBox="0 0 100 100" data-src="g11"></svg>icône d'onglet</div></div>
+      </div>
+    </article>
+
+    <!-- 12 -->
+    <article class="card">
+      <div class="stage">
+        <div class="tag">12 · Bouclier tracé<small>protection, version épurée</small></div>
+        <div class="mix"><span>1 · Bouclier</span>+<span>6 · Trace</span></div>
+        <svg class="logo l12" viewBox="0 0 100 100" aria-label="Logo bouclier tracé"><g id="g12">
+          <path class="shield" d="M50 7 L86 19 V47 C86 70 70 84 50 93 C30 84 14 70 14 47 V19 Z"/>
+          <path class="track" d="M66 32 H44 L35 41 V59 L44 68 H66" style="stroke-width:8"/>
+          <path class="lit" d="M66 32 H44 L35 41 V59 L44 68 H66"/>
+          <circle class="node" cx="66" cy="32" r="4"/>
+          <g class="head"><circle class="acc-fill tb" r="4.6"/></g>
+        </g></svg>
+      </div>
+      <div class="body">
+        <p><b>Le mélange :</b> le bouclier du 1, avec à l'intérieur le C lumineux du 6 au lieu des pistes de circuit. On garde l'idée de protection, avec un dessin plus net qui reste lisible en petit.</p>
+        <ul class="anim">
+          <li><b>Veille :</b> une tête lumineuse dessine le C à l'intérieur du bouclier.</li>
+          <li><b>Détection :</b> le tracé devient rouge et rapide, le bouclier tressaille.</li>
+          <li><b>Validation :</b> le C reste ambre, la tête attend au bout et respire.</li>
+          <li><b>Scellé :</b> le bouclier s'illumine.</li>
+        </ul>
+        <div class="uses"><div class="lock"><svg class="l12" viewBox="0 0 100 100" data-src="g12"></svg><b>CyberTron</b><span>Salle de contrôle</span></div>
+          <div class="fav"><svg class="f32 l12" viewBox="0 0 100 100" data-src="g12"></svg><svg class="l12" viewBox="0 0 100 100" data-src="g12"></svg>icône d'onglet</div></div>
+      </div>
+    </article>
+
+    <!-- 13 -->
+    <article class="card">
+      <div class="stage">
+        <div class="tag">13 · Trace scellée<small>chaque segment est une preuve</small></div>
+        <div class="mix"><span>3 · Chaîne</span>+<span>6 · Trace</span></div>
+        <svg class="logo l13" viewBox="0 0 100 100" aria-label="Logo trace scellée"><g id="g13"><g class="grp">
+          <path class="seg" d="M76 22 H58" style="animation-delay:0s"/>
+          <path class="seg" d="M50 22 H38" style="animation-delay:.35s"/>
+          <path class="seg" d="M32 26 L24 34" style="animation-delay:.7s"/>
+          <path class="seg h" d="M22 42 V58" style="animation-delay:1.05s"/>
+          <path class="seg" d="M24 66 L32 74" style="animation-delay:1.4s"/>
+          <path class="seg" d="M38 78 H50" style="animation-delay:1.75s"/>
+          <path class="seg last" d="M58 78 H76" style="animation-delay:2.1s"/>
+          <circle class="pin" cx="54" cy="22" r="2.6"/><circle class="pin" cx="28" cy="30" r="2.6"/><circle class="pin" cx="22" cy="38" r="0"/>
+          <circle class="pin" cx="28" cy="70" r="2.6"/><circle class="pin" cx="54" cy="78" r="2.6"/>
+          <path class="tbar" d="M46 40 H72 M59 40 V62"/>
+        </g></g></svg>
+      </div>
+      <div class="body">
+        <p><b>Le mélange :</b> le C anguleux du 6, découpé en sept segments reliés comme les maillons de la chaîne de hash du 3, avec le T au centre. C'est le journal d'audit en version logo.</p>
+        <ul class="anim">
+          <li><b>Veille :</b> les segments se scellent un à un en teal, puis la chaîne s'éteint et recommence.</li>
+          <li><b>Détection :</b> le dernier segment, la nouvelle entrée, clignote en rouge.</li>
+          <li><b>Validation :</b> la chaîne est allumée, sauf un segment qui reste ambre tant que l'humain n'a pas tranché.</li>
+          <li><b>Scellé :</b> toute la chaîne s'illumine.</li>
+        </ul>
+        <div class="uses"><div class="lock"><svg class="l13" viewBox="0 0 100 100" data-src="g13"></svg><b>CyberTron</b><span>Salle de contrôle</span></div>
+          <div class="fav"><svg class="f32 l13" viewBox="0 0 100 100" data-src="g13"></svg><svg class="l13" viewBox="0 0 100 100" data-src="g13"></svg>icône d'onglet</div></div>
+      </div>
+    </article>
+
+    <!-- 14 -->
+    <article class="card wide">
+      <div class="inner">
+        <div class="stage">
+          <div class="tag">14 · Radar agent<small>surveiller, proposer, valider</small></div>
+          <div class="mix"><span>2 · Radar</span>+<span>4 · Monogramme</span></div>
+          <svg class="logo l14" viewBox="0 0 100 100" aria-label="Logo radar agent"><defs>
+            <linearGradient id="sw14" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#6FD6CC" stop-opacity="0"/><stop offset="1" stop-color="#6FD6CC" stop-opacity=".4"/></linearGradient>
+          </defs><g id="g14">
+            <g class="sweep"><path d="M50 50 L50 12 A38 38 0 0 1 76.9 23.1 Z" fill="url(#sw14)"/></g>
+            <path class="ring" d="M83 33 A38 38 0 1 0 83 67"/>
+            <path class="tbar" d="M34 36 H66 M50 36 V58"/>
+            <circle class="node" cx="34" cy="36" r="4"/><circle class="node" cx="66" cy="36" r="4"/>
+            <circle class="halo" cx="50" cy="65" r="6"/>
+            <circle class="human" cx="50" cy="65" r="6"/>
+            <path class="ok" d="M46.8 65 L49.2 67.4 L53.4 62.6"/>
+          </g></svg>
+        </div>
+        <div class="body">
+          <p><b>Le mélange :</b> l'anneau-radar du 2, qui forme le C, avec le monogramme du 4 au centre. Le logo résume les trois temps de l'agent : il surveille (le faisceau), il propose (le T) et l'humain valide (le point ambre).</p>
+          <ul class="anim">
+            <li><b>Veille :</b> le faisceau tourne ; à chaque passage sur le point humain, une onde ambre part de lui.</li>
+            <li><b>Détection :</b> le faisceau accélère, l'onde devient rouge et rapide.</li>
+            <li><b>Validation :</b> le faisceau s'arrête, le point humain respire.</li>
+            <li><b>Scellé :</b> l'anneau s'illumine et le point passe au teal avec une coche.</li>
+          </ul>
+          <div class="uses"><div class="lock"><svg class="l14" viewBox="0 0 100 100" data-src="g14"></svg><b>CyberTron</b><span>Salle de contrôle</span></div>
+            <div class="fav"><svg class="f32 l14" viewBox="0 0 100 100" data-src="g14"></svg><svg class="l14" viewBox="0 0 100 100" data-src="g14"></svg>icône d'onglet</div></div>
+        </div>
+      </div>
+    </article>
+  </div>
+</div>
+<script>
+document.querySelectorAll('svg[data-src]').forEach(v=>{v.innerHTML=document.getElementById(v.dataset.src).outerHTML.replace(/id="g\d+"/,'');});
+document.querySelectorAll('.states button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('.states button').forEach(x=>x.setAttribute('aria-pressed',x===b));
+  document.body.dataset.state=b.dataset.s;
+});
+</script>
+</body>
+</html>
