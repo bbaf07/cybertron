@@ -60,3 +60,80 @@ def test_seuils_reglables_par_configuration(cfg):
     eng, sig = FeatureEngine(), SignatureEngine(cfg)
     eng.compute(auth(0))
     assert sig.evaluate("auth", eng.compute(auth(5)))
+
+
+# ----------------------------------------------------------- signatures privilèges et trafic
+def priv(t_iso, user="carol", command="sudo ls", granted=True, level="root"):
+    return parse_line(line(type="privilege", timestamp=t_iso, user=user, command=command,
+                           required_level=level, granted=granted))
+
+
+def net(t, port=443, dst="203.0.113.5", bytes_out=1000, src="10.0.1.11"):
+    return parse_line(line(type="network", timestamp=ts(t), src_ip=src, dst_ip=dst, dst_port=port,
+                           bytes_out=bytes_out, requests=1))
+
+
+def triggers(found):
+    return [d.trigger for d in found]
+
+
+def test_R_PA_01_root_hors_heures_sauf_compte_autorise(cfg):
+    eng, sig = FeatureEngine(), SignatureEngine(cfg)
+    assert triggers(sig.evaluate("privilege", eng.compute(priv("2026-11-02T02:10:00Z")))) == ["R-PA-01"]
+    assert sig.evaluate("privilege", eng.compute(priv("2026-11-02T10:10:00Z"))) == []          # heures ouvrées
+    assert sig.evaluate("privilege", eng.compute(priv("2026-11-02T02:10:00Z", user="svc_backup"))) == []
+    assert sig.evaluate("privilege", eng.compute(priv("2026-11-02T02:10:00Z", command="su - appuser",
+                                                       level="user"))) == []                 # pas root
+
+
+def test_R_PA_02_ajout_groupe_admin_meme_refuse(cfg):
+    eng, sig = FeatureEngine(), SignatureEngine(cfg)
+    found = sig.evaluate("privilege", eng.compute(priv("2026-11-02T10:00:00Z", command="sudo usermod -aG sudo carol",
+                                                        granted=False)))
+    assert found[0].trigger == "R-PA-02" and found[0].attack_type == "privilege_abuse"
+    assert triggers(sig.evaluate("privilege", eng.compute(priv("2026-11-02T10:01:00Z", user="dan",
+                                                                command="sudo useradd -o -u 0 support")))) == ["R-PA-02"]
+    assert sig.evaluate("privilege", eng.compute(priv("2026-11-02T10:02:00Z", user="eve",
+                                                       command="sudo systemctl restart nginx"))) == []
+
+
+def test_R_PA_03_refus_repetes(cfg):
+    eng, sig = FeatureEngine(), SignatureEngine(cfg)
+    hits = [sig.evaluate("privilege", eng.compute(priv(f"2026-11-02T10:0{i}:00Z", command="sudo cat /etc/shadow",
+                                                        granted=False))) for i in range(3)]
+    assert [triggers(h) for h in hits] == [[], [], ["R-PA-03"]]           # seuil : 3 refus en 1 h
+
+
+def test_R_TR_01_volume_sortant_externe_seulement(cfg):
+    eng, sig = FeatureEngine(), SignatureEngine(cfg)
+    assert triggers(sig.evaluate("network", eng.compute(net(0, bytes_out=12_000_000)))) == ["R-TR-01"]
+    # même volume vers le serveur de sauvegarde interne : la règle ne dit rien (le ML reste juge)
+    assert sig.evaluate("network", eng.compute(net(0, dst="10.0.5.20", bytes_out=90_000_000, src="10.0.3.30"))) == []
+    assert sig.evaluate("network", eng.compute(net(0, bytes_out=60_000, src="10.0.1.12"))) == []
+
+
+def test_R_TR_02_balayage_de_ports(cfg):
+    eng, sig = FeatureEngine(), SignatureEngine(cfg)
+    hits = [sig.evaluate("network", eng.compute(net(i * 0.5, port=1000 + i, dst="10.0.3.10"))) for i in range(20)]
+    assert not any(hits[:19]) and triggers(hits[19]) == ["R-TR-02"]       # 20 ports distincts en 60 s
+
+
+def test_nouvelles_regles_desactivables(cfg):
+    cfg["signatures"]["R-TR-02"]["enabled"] = False
+    eng, sig = FeatureEngine(), SignatureEngine(cfg)
+    assert not any(sig.evaluate("network", eng.compute(net(i * 0.5, port=2000 + i, dst="10.0.3.10")))
+                   for i in range(30))
+
+
+def test_signatures_sans_faux_positif_et_sans_degrader_le_ml(cfg, lab_data):
+    """Sur la journée de test : signatures seules sans faux incident, et One-Class SVM + signatures
+    au moins aussi bon que le One-Class SVM avec les seules règles R-BF."""
+    from cybertron.pipeline import compare_signatures, train
+    detector = train(cfg, lab_data["train"], save=False)
+    r = compare_signatures(cfg, detector, lab_data["test"])
+    assert r["signatures"]["false_incidents"] == 0
+    assert r["signatures"]["recall_by_type"]["privilege_abuse"] == 1.0
+    assert r["signatures"]["recall_by_type"]["abnormal_traffic"] == 1.0
+    assert r["ml_toutes"]["false_incidents"] <= r["ml_r_bf"]["false_incidents"]
+    assert r["ml_toutes"]["false_positive_rate"] <= r["ml_r_bf"]["false_positive_rate"] + 1e-9
+    assert r["ml_toutes"]["recall"] >= r["ml_r_bf"]["recall"]

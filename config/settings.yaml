@@ -28,6 +28,30 @@ signatures:
   R-BF-02:            # Succès juste après une série d'échecs (5 min)
     enabled: true
     min_failures_before_success: 3
+  # --- Abus de privilèges (en plus du One-Class SVM) ---
+  R-PA-01:            # Élévation root hors heures ouvrées par un compte non autorisé
+    enabled: true
+    required_level: root
+    # Comptes dont les tâches planifiées tournent la nuit (ex. sauvegarde) : la règle les ignore,
+    # le ML continue de les surveiller.
+    authorized_off_hours_accounts: [svc_backup]
+  R-PA-02:            # Ajout à un groupe admin, compte UID 0, modification des sudoers (accordé ou non)
+    enabled: true
+    patterns:
+      - 'usermod\s+.*-a?G\s+\S*\b(sudo|wheel|admin|root)\b'
+      - 'useradd\s+.*-u\s*0\b'
+      - '\bvisudo\b'
+      - '/etc/sudoers'
+  R-PA-03:            # Commandes à privilèges refusées à répétition (1 h, par utilisateur)
+    enabled: true
+    denied_cmds_per_hour: 3
+  # --- Trafic anormal (en plus du One-Class SVM) ---
+  R-TR-01:            # Volume sortant vers l'extérieur au-dessus d'un seuil (1 min, par IP source)
+    enabled: true
+    bytes_out_per_min: 10000000      # 10 Mo/min ; activité normale du labo : moins de 0,3 Mo/min
+  R-TR-02:            # Balayage de ports : beaucoup de ports de destination distincts en 60 s
+    enabled: true
+    distinct_dst_ports_60s: 20       # activité normale du labo : 3 ports au plus
 
 # -----------------------------------------------------------------------------
 # Module 2 : détection d'anomalies (appris uniquement sur le comportement normal)

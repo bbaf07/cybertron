@@ -6,11 +6,12 @@
 | distinct_users_5min    | auth      | 5 min, par IP source  | ML                  |
 | success_after_fail     | auth      | 5 min, par IP source  | R-BF-02             |
 | priv_cmds_per_hour     | privilege | 1 h, par utilisateur  | ML                  |
-| off_hours_privilege    | privilege | événement             | ML                  |
+| off_hours_privilege    | privilege | événement             | ML, R-PA-01         |
 | denied_ratio           | privilege | 1 h, par utilisateur  | ML                  |
-| bytes_out_per_min      | network   | 1 min, par IP source  | ML                  |
+| denied_cmds_per_hour   | privilege | 1 h, par utilisateur  | R-PA-03             |
+| bytes_out_per_min      | network   | 1 min, par IP source  | ML, R-TR-01         |
 | requests_per_min       | network   | 1 min, par IP source  | ML                  |
-| distinct_dst_ports_60s | network   | 60 s, par IP source   | ML                  |
+| distinct_dst_ports_60s | network   | 60 s, par IP source   | ML, R-TR-02         |
 
 Deux variables complètent le tableau : ``required_level`` (niveau de privilège demandé, 1 à 3) et
 ``dst_is_external`` (destination hors du réseau interne). Le temps utilisé est celui des événements.
@@ -40,6 +41,9 @@ FEATURE_LABELS = {
     "priv_cmds_per_hour": "commandes à privilèges en 1 h",
     "off_hours_privilege": "commande hors heures ouvrées",
     "denied_ratio": "part de commandes refusées en 1 h",
+    "denied_cmds_per_hour": "commandes refusées en 1 h",
+    "command": "commande exécutée",
+    "authorized_off_hours": "compte autorisé hors heures",
     "required_level": "niveau de privilège demandé",
     "bytes_out_per_min": "octets envoyés en 1 min",
     "log_bytes_out_per_min": "octets envoyés en 1 min (log10)",
@@ -126,6 +130,7 @@ class FeatureEngine:
             "entity_type": "user", "entity": user, "command": f["command"], "granted": f["granted"],
             "priv_cmds_per_hour": n,
             "denied_ratio": round(denied / n, 3),
+            "denied_cmds_per_hour": denied,
             "off_hours_privilege": off_hours,
             "required_level": LEVELS[f["required_level"]],
         }

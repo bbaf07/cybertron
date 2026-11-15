@@ -87,7 +87,35 @@ def evaluate(cfg: dict, detector: AnomalyDetector, events: list[LogEvent]) -> di
         "latency_ms_mean": round(statistics.mean(lat), 2) if lat else None,
         "latency_ms_p95": round(lat[int(0.95 * (len(lat) - 1))], 2) if lat else None,
         "latency_ms_max": round(lat[-1], 2) if lat else None,
+        "incidents_by_detector": {d: sum(1 for i in incidents if i["detector"] == d)
+                                  for d in sorted({i["detector"] for i in incidents})},
         "model_version": detector.version,
+    }
+
+
+NEW_RULES = ["R-PA-01", "R-PA-02", "R-PA-03", "R-TR-01", "R-TR-02"]
+
+
+def with_rules(cfg: dict, enabled: bool, rules: list[str] = NEW_RULES) -> dict:
+    """Copie de la configuration avec les règles indiquées activées ou désactivées."""
+    out = copy.deepcopy(cfg)
+    for rule in rules:
+        out.setdefault("signatures", {}).setdefault(rule, {})["enabled"] = enabled
+    return out
+
+
+def compare_signatures(cfg: dict, detector: AnomalyDetector, events: list[LogEvent]) -> dict:
+    """Apport des signatures R-PA et R-TR à côté du One-Class SVM, sur un même jeu étiqueté.
+
+    * ``ml_r_bf``     : version initiale (One-Class SVM + R-BF-01/02) ;
+    * ``ml_toutes``   : One-Class SVM + toutes les signatures ;
+    * ``signatures``  : signatures seules (sans ML), pour voir ce qu'elles reconnaissent d'elles-mêmes.
+    """
+    no_ml = AnomalyDetector(cfg)          # modèle vide : seules les signatures détectent
+    return {
+        "ml_r_bf": evaluate(with_rules(cfg, False), detector, events),
+        "ml_toutes": evaluate(with_rules(cfg, True), detector, events),
+        "signatures": evaluate(with_rules(cfg, True), no_ml, events),
     }
 
 

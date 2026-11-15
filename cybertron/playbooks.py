@@ -249,7 +249,11 @@ def severity(attack_type: str, trigger: str, confidence: float) -> str:
             return "Élevé"
         return "Élevé" if confidence >= 0.85 else "Moyen"
     if attack_type == "privilege_abuse":
+        if trigger == "R-PA-02":
+            return "Critique"      # ajout à un groupe admin ou compte UID 0 : persistance
         return "Critique" if confidence >= 0.8 else "Élevé"
+    if trigger in ("R-TR-01", "R-TR-02"):
+        return "Élevé"
     if confidence >= 0.8:
         return "Élevé"
     return "Moyen" if confidence >= 0.65 else "Faible"
