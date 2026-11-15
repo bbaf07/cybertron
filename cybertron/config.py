@@ -46,6 +46,9 @@ def load_config(path: str | Path | None = None, overrides: dict | None = None) -
         paths[key] = str(p if p.is_absolute() else PROJECT_ROOT / p)
 
     assert_lab_only(cfg)
+    if paths.get("playbooks"):
+        from .playbooks import PlaybookBook  # validation du fichier dès le chargement : erreur claire au démarrage
+        PlaybookBook.load(paths["playbooks"])
     return cfg
 
 

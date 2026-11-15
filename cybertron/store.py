@@ -48,6 +48,7 @@ BEGIN SELECT RAISE(ABORT, 'journal d''audit immuable : suppression interdite'); 
 CREATE TABLE IF NOT EXISTS blocked_ips (ip TEXT PRIMARY KEY, blocked_at TEXT, incident_id TEXT);
 CREATE TABLE IF NOT EXISTS quarantined_accounts (user TEXT PRIMARY KEY, quarantined_at TEXT, incident_id TEXT,
                                                  approved_by TEXT);
+CREATE TABLE IF NOT EXISTS locked_accounts (user TEXT PRIMARY KEY, locked_at TEXT, incident_id TEXT, locked_by TEXT);
 CREATE TABLE IF NOT EXISTS tickets (ticket_id TEXT PRIMARY KEY, created_at TEXT, incident_id TEXT,
                                     priority TEXT, assignee TEXT, summary TEXT, status TEXT);
 CREATE TABLE IF NOT EXISTS notifications (notification_id TEXT PRIMARY KEY, created_at TEXT, incident_id TEXT,
@@ -164,6 +165,12 @@ class Store:
     def quarantine(self, user: str, incident_id: str, approved_by: str) -> None:
         self._exec("INSERT OR REPLACE INTO quarantined_accounts VALUES (?,?,?,?)",
                    (user, utc_now(), incident_id, approved_by))
+
+    def lock_account(self, user: str, incident_id: str, locked_by: str) -> None:
+        self._exec("INSERT OR REPLACE INTO locked_accounts VALUES (?,?,?,?)", (user, utc_now(), incident_id, locked_by))
+
+    def locked_accounts(self) -> list[dict]:
+        return self._rows("SELECT * FROM locked_accounts ORDER BY locked_at DESC")
 
     def create_ticket(self, incident_id: str, priority: str, assignee: str, summary: str) -> str:
         ticket_id = f"TCK-{uuid.uuid4().hex[:8].upper()}"

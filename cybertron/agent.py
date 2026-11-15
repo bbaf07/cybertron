@@ -23,7 +23,7 @@ from .explainer import Explainer, build_payload
 from .features import ML_FEATURES, FeatureEngine, vector
 from .ml import AnomalyDetector
 from .parser import LogEvent, ParseStats, parse_lines
-from .playbooks import PENDING, SEVERITIES, PlaybookRunner, select_playbook, severity
+from .playbooks import PENDING, SEVERITIES, PlaybookRunner, book_from_config, severity
 from .signatures import Detection, SignatureEngine
 from .store import Store, utc_now
 
@@ -45,7 +45,8 @@ class CyberTronAgent:
         if not explain:
             llm_cfg = {**self.cfg, "llm": {**self.cfg.get("llm", {}), "enabled": False}}
         self.explainer = Explainer(llm_cfg, known_users=self.features.known_users)
-        self.runner = PlaybookRunner(self.store)
+        self.playbooks = book_from_config(self.cfg)
+        self.runner = PlaybookRunner(self.store, self.playbooks, paths.get("reports_dir"))
         self.cooldown = float(self.cfg.get("incidents", {}).get("cooldown_seconds", 600))
         self.sla = float(self.cfg.get("sla", {}).get("response_time_seconds", 5))
         self.parse_stats = ParseStats()
@@ -114,13 +115,16 @@ class CyberTronAgent:
             self._maybe_upgrade(opened[0], event, det)
             return None
 
-        pb = select_playbook(det.attack_type)
+        sev = severity(det.attack_type, det.trigger, det.confidence)
+        # Table de décision (config/playbooks.yaml) : règle, détecteur et gravité choisissent le playbook
+        pb = self.playbooks.select(det.attack_type, det.trigger, det.source, sev, det.confidence,
+                                   feats["entity_type"])
         incident = {
             "incident_id": f"INC-{uuid.uuid4().hex[:10].upper()}",
             "detected_at": utc_now(), "updated_at": utc_now(),
             "first_event_ts": event.ts_iso, "last_event_ts": event.ts_iso,
             "attack_type": det.attack_type, "entity_type": feats["entity_type"], "entity": feats["entity"],
-            "severity": severity(det.attack_type, det.trigger, det.confidence),
+            "severity": sev,
             "confidence": det.confidence, "detector": det.source, "trigger": det.trigger,
             "playbook": pb["id"], "action_proposed": f"{pb['name']} : {pb['action']}",
             "key_vars": det.key_vars, "feature_vector": [vec], "ml_source": event.type,
@@ -136,6 +140,7 @@ class CyberTronAgent:
         text, mode, meta = self.explainer.explain(payload, budget_seconds=budget)
         incident.update(explanation=text, explanation_mode=mode)
         self.store.add_incident(incident)
+        self.runner.after_store(incident)
         self._open[key] = (incident["incident_id"], now)
 
         self.store.append_audit(

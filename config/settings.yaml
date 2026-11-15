@@ -16,6 +16,7 @@ paths:
   audit_jsonl: data/audit_log.jsonl
   models_dir: data/models
   reports_dir: data/reports
+  playbooks: config/playbooks.yaml   # playbooks et table de décision (modifiables sans toucher au code)
 
 # -----------------------------------------------------------------------------
 # Module 1 : signatures déterministes

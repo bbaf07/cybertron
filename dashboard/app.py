@@ -39,7 +39,7 @@ from cybertron.config import load_config  # noqa: E402
 from cybertron.features import FEATURE_LABELS  # noqa: E402
 from cybertron.parser import read_jsonl  # noqa: E402
 from cybertron.pipeline import evaluate  # noqa: E402
-from cybertron.playbooks import DECISIONS, PENDING, PLAYBOOKS  # noqa: E402
+from cybertron.playbooks import PENDING  # noqa: E402
 from cybertron.report import ATTACK_FR, export_audit, incident_report  # noqa: E402
 
 st.set_page_config(page_title="CyberTron · Supervision SOC",
@@ -789,7 +789,7 @@ def position_gauge(md: dict) -> str:
 
 
 def chain_steps(i: dict, md: dict) -> str:
-    pb = PLAYBOOKS[i["attack_type"]]
+    pb = agent.playbooks.playbooks.get(i["playbook"], {})
     human = pb.get("requires_human")
     if i["status"] == PENDING:
         hv = ("now", "Validation humaine", "en attente")
@@ -1049,7 +1049,7 @@ def main_area() -> None:
           else:
               i = focus
               md = score_of(i)
-              pb = PLAYBOOKS[i["attack_type"]]
+              pb = agent.playbooks.playbooks.get(i["playbook"]) or {"name": i["playbook"], "action": i["action_proposed"]}
               sev_color = SEV.get(i["severity"], MUTED)
               detected = parse_ts(i["detected_at"])
               st.markdown(
@@ -1109,12 +1109,13 @@ def main_area() -> None:
                       'laboratoire.</p></div>', unsafe_allow_html=True)
                   if i["status"] == PENDING:
                       with st.container(key="decision", border=False):
-                          locked = ("L'alerte est affichée ; le ticket et la notification de l'analyste SOC restent "
-                                    "verrouillés") if i["playbook"] == "PB-ESCALATE" else "La quarantaine reste verrouillée"
+                          held = [st_ for st_ in pb.get("steps", []) if st_["requires_human"]]
+                          locked = ("La quarantaine reste verrouillée" if held and all(x["action"] == "quarantine" for x in held)
+                                    else "L'alerte est affichée ; les étapes soumises à validation restent verrouillées")
                           st.markdown('<div class="hx-card hx-dec" style="margin-bottom:6px"><h4>Votre décision</h4>'
                                       f'<p class="s">{esc(locked)} jusqu\'à votre décision, signée et '
                                       'scellée dans le journal d\'audit.</p></div>', unsafe_allow_html=True)
-                          labels = DECISIONS.get(i["playbook"], DECISIONS["PB-QUARANTINE"])
+                          labels = agent.playbooks.decisions(i["playbook"])
                           with st.form(f"decide-{i['incident_id']}"):
                               decision = st.radio("Votre décision", list(labels), horizontal=True, format_func=labels.get)
                               comment = st.text_area("Justification", placeholder="Ce qui motive votre décision (obligatoire)")
