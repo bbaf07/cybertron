@@ -17,6 +17,7 @@ paths:
   models_dir: data/models
   reports_dir: data/reports
   playbooks: config/playbooks.yaml   # playbooks et table de décision (modifiables sans toucher au code)
+  scenarios: config/scenarios.yaml   # attaques injectables à la demande (python -m cybertron inject)
 
 # -----------------------------------------------------------------------------
 # Module 1 : signatures déterministes

@@ -2,7 +2,7 @@
 
 [![Tests](https://github.com/bbaf07/cybertron/actions/workflows/tests.yml/badge.svg)](https://github.com/bbaf07/cybertron/actions/workflows/tests.yml)
 
-Logiciel de cybersécurité **de laboratoire** piloté par un agent IA. ECE Paris, Master 1, groupe G4.
+Logiciel de cybersécurité **de laboratoire** piloté par un agent IA. ECE Paris, Master 1, groupe G2.4.
 
 L'agent détecte les attaques (signatures + machine learning), choisit le playbook de réponse dans une table
 fixe, explique sa décision en français (LLM local Ollama ou modèles de phrases de secours) et s'améliore
@@ -80,15 +80,52 @@ plupart des explications passent au secours.
 | `python -m cybertron simulate` | génère les journaux simulés dans `data/` |
 | `python -m cybertron train` | entraîne les modèles d'anomalies sur la base normale |
 | `python -m cybertron evaluate` | mesure rappel, faux positifs, précision, temps de réponse |
-| `python -m cybertron adapt` | boucle d'adaptation : retours, réentraînement, rapport avant / après |
+| `python -m cybertron adapt [--scenario nouvelles]` | boucle d'adaptation avec promotion conditionnelle ; `nouvelles` : variantes jamais vues (P4) |
 | `python -m cybertron run` | rejoue `live_stream.jsonl` dans l'agent (base persistante) |
+| `python -m cybertron inject <scénario> [--ip …] [--user …] [--intensite …]` | injecte une attaque simulée dans l'agent (voir plus bas) |
+| `python -m cybertron inject --fichier evenements.jsonl` | injecte un fichier JSONL d'événements personnalisés |
+| `python -m cybertron bench` | débit (P5), temps d'entraînement (P9), mémoire (P10) |
+| `python -m cybertron bilan` | rapport avant / après F17 dans `docs/rapports/` (après `demo` et `bench`) |
 | `python -m cybertron verify-audit` | vérifie la chaîne SHA-256 du journal d'audit |
 | `python -m cybertron report INC-…` | rapport post-incident Markdown |
 | `python -m cybertron validate` | validation croisée des réglages du One-Class SVM (environ 12 min) |
 | `python -m cybertron add-analyst <nom>` | crée un compte analyste (`--replace` pour changer le mot de passe) |
 | `python -m cybertron list-analysts` / `remove-analyst <nom>` | liste ou supprime les comptes |
 | `python -m cybertron reset --yes` | efface base, journal, modèles et rapports (pas les comptes) |
-| `python -m pytest` | 43 tests unitaires et de bout en bout (lancés aussi par GitHub Actions à chaque envoi) |
+| `python -m pytest` | 100 tests unitaires et de bout en bout (lancés aussi par GitHub Actions à chaque envoi) |
+
+La liste détaillée des changements apportés à la version de départ est dans [`CHANGEMENTS.md`](CHANGEMENTS.md).
+
+## Injecter une attaque à la demande (tests et démonstration)
+
+```bash
+python -m cybertron inject --liste                                   # scénarios disponibles
+python -m cybertron inject force-brute-rapide --ip 198.51.100.77 --intensite 2
+python -m cybertron inject succes-apres-echecs --user emma           # R-BF-02 : escalade au responsable SOC
+python -m cybertron inject sudo-hors-heures --user bob               # R-PA-01 : quarantaine à valider
+python -m cybertron inject balayage-de-ports --sortie scan.jsonl     # écrit les événements sans les injecter
+python -m cybertron inject --fichier scan.jsonl                      # injecte un fichier JSONL personnalisé
+```
+
+Scénarios fournis : `force-brute-rapide`, `force-brute-lente`, `succes-apres-echecs`, `sudo-hors-heures`,
+`ajout-groupe-admin`, `exfiltration`, `balayage-de-ports`. Ils sont décrits dans `config/scenarios.yaml`
+(un générateur, `auth_failures`, `privilege_commands` ou `network_flows`, et ses paramètres) : pour en
+ajouter un, il suffit d'y écrire quelques lignes, sans toucher au code. Le fichier est validé au démarrage
+(générateur, paramètre ou valeur inconnus : message clair). `--intensite` multiplie le nombre d'événements
+(0,1 à 10), `--graine` rend l'injection reproductible.
+
+Les événements suivent exactement le même chemin que le flux simulé (parseur, signatures, ML, playbook,
+explication) et vont dans la base persistante : le tableau de bord les montre aussitôt. Chaque injection
+est scellée dans le journal d'audit (type `injection`, avec son auteur).
+
+Dans le tableau de bord, le panneau **Injecter une attaque** de la barre latérale n'apparaît qu'à un
+analyste connecté : choix du scénario, IP et compte facultatifs, intensité, bouton **Injecter**. L'attaque
+est datée juste après le dernier journal ingéré, pour s'inscrire dans la journée rejouée.
+
+Garde-fou laboratoire : toute adresse IP (option `--ip`, champ du panneau ou ligne d'un fichier JSONL) doit
+appartenir aux plages de documentation RFC 5737 (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24) ou au
+réseau interne simulé 10.0.0.0/8. Les autres sont refusées (pour un fichier, ligne par ligne). Rien n'est
+envoyé sur un réseau : l'injection n'écrit que dans l'agent.
 
 ## Architecture
 
@@ -126,9 +163,14 @@ journaux JSON ─► parser ─► features ─► signatures (R-BF-01, R-BF-02)
 
 ### Détection
 
-* **Signatures** (seuils dans `config/settings.yaml`) :
+* **Signatures** (seuils dans `config/settings.yaml`, chacune désactivable) :
   * `R-BF-01` : au moins 5 échecs de connexion en 60 s depuis une même IP ;
-  * `R-BF-02` : un succès après au moins 3 échecs en 5 min.
+  * `R-BF-02` : un succès après au moins 3 échecs en 5 min (compte peut-être compromis : escalade) ;
+  * `R-PA-01` : élévation root hors heures ouvrées par un compte non autorisé ;
+  * `R-PA-02` : ajout à un groupe admin, compte UID 0 ou modification des sudoers ;
+  * `R-PA-03` : au moins 3 commandes à privilèges refusées en 1 h ;
+  * `R-TR-01` : plus de 10 Mo/min sortants vers l'extérieur ;
+  * `R-TR-02` : au moins 20 ports de destination distincts en 60 s (balayage).
 * **ML** : un One-Class SVM par source, appris **uniquement sur le comportement normal** (10 jours
   ouvrés simulés). Les variables sont standardisées. Le seuil est le score le plus bas de la base
   normale. Les réglages `nu` et `gamma` de chaque source sont choisis par validation croisée (voir plus
@@ -143,11 +185,16 @@ journaux JSON ─► parser ─► features ─► signatures (R-BF-01, R-BF-02)
 
 ### Table de décision (le LLM explique, il ne décide jamais)
 
+Les playbooks et la table de décision sont dans `config/playbooks.yaml` (étapes composables : alerte,
+blocage d'IP, quarantaine, verrouillage de compte, ticket, notification, escalade, rapport), modifiables
+sans toucher au code. Par défaut :
+
 | Attaque | Playbook | Exécution |
 |---|---|---|
 | Force brute | `PB-ALERT-BLOCK` : alerte + blocage simulé de l'IP | automatique |
+| Succès après échecs (`R-BF-02`) | `PB-BF-COMPROMIS` : alerte, blocage, escalade au responsable SOC | automatique |
 | Abus de privilèges | `PB-QUARANTINE` : isolation simulée du compte | verrouillée en `PENDING_HUMAN_VALIDATION` |
-| Trafic anormal | `PB-ESCALATE` : ticket prioritaire + notification | automatique |
+| Trafic anormal | `PB-ESCALATE` : alerte immédiate, puis ticket prioritaire + notification | escalade verrouillée en `PENDING_HUMAN_VALIDATION` |
 
 L'analyste dispose de trois décisions, chacune avec une justification obligatoire, horodatée et scellée :
 
@@ -161,7 +208,12 @@ L'analyste dispose de trois décisions, chacune avec une justification obligatoi
    ses journaux.
 2. **Réentraîner** ajoute les faux positifs à la base normale (la frontière s'élargit). Les attaques
    manquées remontent le seuil, dans une limite fixée.
-3. Chaque version est enregistrée (`data/models/registry.json`) et mesurée avant et après.
+3. **Promotion conditionnelle** : la version candidate est comparée à l'actuelle sur une journée de
+   validation distincte ; elle n'est gardée que si le rappel ne baisse pas et que la précision ou le F1
+   est au moins égal. Sinon l'ancienne version reste en service (décision scellée dans l'audit).
+4. Chaque version, promue ou rejetée, est enregistrée (`data/models/registry.json`) avec la raison.
+5. Les attaques manquées sont gardées dans une **mémoire d'attaques** : un événement très proche de l'une
+   d'elles est signalé, sans jamais toucher un exemple normal connu.
 
 La commande `adapt` simule l'analyste sur la journée `feedback_day`, puis mesure sur `test_day`, une
 journée jamais utilisée pour apprendre.
@@ -187,6 +239,11 @@ Résultat : les réglages actuels des privilèges et du réseau sont confirmés 
 | Faux incidents par journée | 3,8 (3-4) | 2,2 (2-3) |
 
 ## Résultats mesurés (`python -m cybertron adapt`)
+
+Le rapport complet et à jour (attaques connues, nouvelles attaques jamais vues, robustesse sur 5 mondes,
+apport des signatures, performance) est produit par `python -m cybertron bilan` dans
+`docs/rapports/rapport_avant_apres.md` (et `.html`, `.json`). Le tableau ci-dessous date de la version
+de départ.
 
 | Indicateur | Avant | Après | Cible |
 |---|---|---|---|

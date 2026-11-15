@@ -9,6 +9,7 @@ Commandes :
   verify-audit  vérifie l'intégrité du journal d'audit (chaîne SHA-256)
   bench         mesure le débit, le temps d'entraînement et la mémoire (P5, P9, P10)
   bilan         écrit le rapport avant / après (F17) dans docs/rapports (Markdown, HTML, JSON)
+  inject        injecte une attaque simulée (scénario de config/scenarios.yaml ou fichier JSONL)
   report        génère le rapport post-incident Markdown d'un incident
   reset         efface la base, le journal d'audit, les modèles et les rapports
   demo          enchaîne simulate, train, evaluate, adapt (attaques connues) et adapt --scenario nouvelles
@@ -213,6 +214,48 @@ def cmd_bilan(cfg, args) -> int:
     return 0
 
 
+def cmd_inject(cfg, args) -> int:
+    from .injection import ScenarioError, inject, scenarios_from_config
+    try:
+        book = scenarios_from_config(cfg)
+        if args.liste or not (args.scenario or args.fichier):
+            print("Scénarios disponibles (config/scenarios.yaml) :")
+            for name, sc in book.scenarios.items():
+                print(f"  {name:<22} {sc['label']} [{sc['attack_type']}, {sc['params']['count']} événements]")
+            print("\nExemple : python -m cybertron inject force-brute-rapide --ip 198.51.100.77 --intensite 2")
+            return 0
+        if args.fichier:
+            path = Path(args.fichier)
+            if not path.exists():
+                print(f"Fichier introuvable : {path}")
+                return 2
+            lines, origin = path.read_text(encoding="utf-8").splitlines(), f"fichier {path.name}"
+        else:
+            events = book.generate(args.scenario, ip=args.ip, user=args.user, intensity=args.intensite, seed=args.graine)
+            lines, origin = [json.dumps(e, ensure_ascii=False) for e in events], f"scénario {args.scenario}"
+    except ScenarioError as exc:
+        print(f"Refusé : {exc}")
+        return 2
+    if args.sortie:
+        Path(args.sortie).write_text("\n".join(lines) + "\n", encoding="utf-8")
+        print(f"{len(lines)} événement(s) écrits dans {args.sortie} (rien n'a été injecté).")
+        return 0
+    agent = CyberTronAgent(cfg, explain=not args.no_llm)
+    if agent.detector is None:
+        print("Attention : aucun modèle ML (lancez `python -m cybertron demo`), seules les signatures sont actives.")
+    r = inject(agent, lines, operator=args.operateur, origin=origin)
+    for refused in r["refused"]:
+        print(f"  ligne refusée, {refused}")
+    print(f"Injection « {origin} » : {r['lines']} événement(s) envoyés à l'agent, {r['invalid']} ligne(s) invalide(s), "
+          f"{len(r['refused'])} refusée(s), {len(r['incidents'])} incident(s) ouvert(s).")
+    for inc in filter(None, map(agent.store.get_incident, dict.fromkeys(r["incidents"]))):
+            print(f"  {inc['incident_id']}  {inc['attack_type']:<17} {inc['severity']:<9} {inc['entity']:<16} "
+                  f"{inc['trigger']:<10} {inc['playbook']} -> {inc['status']}")
+    if r["incidents"]:
+        print("Détails et décisions dans le tableau de bord (streamlit run dashboard/app.py).")
+    return 0
+
+
 def cmd_validate(cfg, args) -> int:
     from .validation import run_validation
     print(f"Validation croisée : {args.selection} mondes de sélection, {args.holdout} mondes de contrôle "
@@ -250,6 +293,17 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("bilan", help="rapport avant / après F17 dans docs/rapports (après demo et bench)")
     p.add_argument("--mondes", type=int, default=5, help="mondes indépendants pour la robustesse (0 : aucun)")
     p.add_argument("--out", help="dossier de sortie (défaut : docs/rapports)")
+    p = sub.add_parser("inject", help="injecter une attaque simulée dans l'agent (laboratoire uniquement)")
+    p.add_argument("scenario", nargs="?", help="nom du scénario (voir --liste)")
+    p.add_argument("--ip", help="IP source (plages de documentation RFC 5737 ou réseau du labo 10.0.0.0/8)")
+    p.add_argument("--user", help="compte visé ou utilisé")
+    p.add_argument("--intensite", type=float, default=1.0, help="multiplie le nombre d'événements (0,1 à 10)")
+    p.add_argument("--fichier", help="fichier JSONL d'événements personnalisés à injecter")
+    p.add_argument("--liste", action="store_true", help="afficher les scénarios disponibles")
+    p.add_argument("--sortie", help="écrire les événements générés dans ce fichier au lieu de les injecter")
+    p.add_argument("--graine", type=int, help="graine aléatoire (injection reproductible)")
+    p.add_argument("--operateur", default="cli", help="nom inscrit dans le journal d'audit")
+    p.add_argument("--no-llm", action="store_true", help="utiliser seulement les modèles de phrases")
     p = sub.add_parser("report"); p.add_argument("incident_id")
     p = sub.add_parser("reset"); p.add_argument("--yes", action="store_true")
     sub.add_parser("demo")
@@ -266,7 +320,7 @@ def main(argv: list[str] | None = None) -> int:
     cfg = load_config(args.config)
     handlers = {"simulate": cmd_simulate, "train": cmd_train, "evaluate": cmd_evaluate, "adapt": cmd_adapt,
                 "run": cmd_run, "verify-audit": cmd_verify, "report": cmd_report, "reset": cmd_reset,
-                "demo": cmd_demo, "validate": cmd_validate, "bench": cmd_bench, "bilan": cmd_bilan,
+                "demo": cmd_demo, "validate": cmd_validate, "bench": cmd_bench, "bilan": cmd_bilan, "inject": cmd_inject,
                 "add-analyst": cmd_add_analyst, "list-analysts": cmd_list_analysts, "remove-analyst": cmd_remove_analyst}
     return handlers[args.command](cfg, args)
 

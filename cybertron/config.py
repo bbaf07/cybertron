@@ -31,9 +31,11 @@ def _deep_merge(base: dict, override: dict) -> dict:
 def load_config(path: str | Path | None = None, overrides: dict | None = None) -> dict[str, Any]:
     """Lit settings.yaml, applique des surcharges éventuelles et vérifie le cadre labo.
 
-    Les chemins relatifs de la section ``paths`` sont résolus depuis la racine du projet.
+    Les chemins relatifs de la section ``paths`` sont résolus depuis la racine du projet. Sans chemin
+    explicite, la variable d'environnement ``CYBERTRON_CONFIG`` peut désigner un autre fichier
+    (tableau de bord sur une base de test, par exemple).
     """
-    cfg_path = Path(path) if path else DEFAULT_CONFIG
+    cfg_path = Path(path) if path else Path(os.environ.get("CYBERTRON_CONFIG") or DEFAULT_CONFIG)
     with open(cfg_path, encoding="utf-8") as fh:
         cfg = yaml.safe_load(fh) or {}
     cfg = _deep_merge(cfg, overrides or {})
@@ -49,6 +51,9 @@ def load_config(path: str | Path | None = None, overrides: dict | None = None) -
     if paths.get("playbooks"):
         from .playbooks import PlaybookBook  # validation du fichier dès le chargement : erreur claire au démarrage
         PlaybookBook.load(paths["playbooks"])
+    if paths.get("scenarios"):
+        from .injection import ScenarioBook
+        ScenarioBook.load(paths["scenarios"])
     return cfg
 
 

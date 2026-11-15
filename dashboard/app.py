@@ -37,6 +37,7 @@ from cybertron import auth  # noqa: E402
 from cybertron.agent import CyberTronAgent  # noqa: E402
 from cybertron.config import load_config  # noqa: E402
 from cybertron.features import FEATURE_LABELS  # noqa: E402
+from cybertron.injection import ScenarioError, inject, scenarios_from_config  # noqa: E402
 from cybertron.parser import read_jsonl  # noqa: E402
 from cybertron.ml import read_registry  # noqa: E402
 from cybertron.pipeline import evaluate  # noqa: E402
@@ -611,6 +612,48 @@ with st.sidebar:
             agent.ingest_lines(agent.stream_lines[agent.stream_pos:])
         agent.stream_pos = total
         st.rerun()
+
+    # Injection d'attaque à la demande (démonstration, tests) : réservée à l'analyste connecté et
+    # scellée dans le journal d'audit. Scénarios : config/scenarios.yaml ; adresses du laboratoire seulement.
+    if st.session_state.get("analyst"):
+        st.markdown('<div class="ct-side-h">Injecter une attaque</div>', unsafe_allow_html=True)
+        try:
+            scen_book = scenarios_from_config(cfg)
+        except ScenarioError as exc:
+            st.error(str(exc))
+        else:
+            with st.form("inject", border=False):
+                scen = st.selectbox("Scénario", list(scen_book.scenarios),
+                                    format_func=lambda n: scen_book.scenarios[n]["label"])
+                inj_ip = st.text_input("IP source (facultatif)", placeholder="ex. 198.51.100.77",
+                                       help="Plages de documentation (RFC 5737) ou réseau du labo 10.0.0.0/8.")
+                inj_user = st.text_input("Compte (facultatif)", placeholder="ex. alice")
+                inj_level = st.select_slider("Intensité", options=[0.5, 1.0, 2.0, 3.0, 5.0], value=1.0,
+                                             format_func=lambda x: f"× {x:g}")
+                if st.form_submit_button("Injecter", use_container_width=True):
+                    start = None
+                    if agent.stream_pos:       # juste après le dernier journal ingéré : l'attaque s'inscrit dans la journée
+                        try:
+                            last = json.loads(agent.stream_lines[agent.stream_pos - 1])["timestamp"]
+                            start = datetime.fromisoformat(last.replace("Z", "+00:00")) + timedelta(seconds=30)
+                        except (ValueError, KeyError, TypeError):
+                            start = None
+                    try:
+                        events = scen_book.generate(scen, ip=inj_ip.strip() or None, user=inj_user.strip() or None,
+                                                    intensity=inj_level, start=start)
+                    except ScenarioError as exc:
+                        st.error(str(exc))
+                    else:
+                        res = inject(agent, [json.dumps(e) for e in events], st.session_state["analyst"],
+                                     f"scénario {scen} (tableau de bord)")
+                        st.session_state["inject_msg"] = (f"{res['lines']} événement(s) injecté(s), "
+                                                          f"{len(set(res['incidents']))} incident(s) ouvert(s).")
+                        if res["incidents"]:
+                            st.session_state["last_detect"] = time.time()
+                        st.rerun()
+            if st.session_state.get("inject_msg"):
+                st.markdown(f'<div class="ct-status-line">{esc(st.session_state.pop("inject_msg"))}</div>',
+                            unsafe_allow_html=True)
 
     st.markdown('<div class="ct-side-h">État du système</div>', unsafe_allow_html=True)
     llm_ok = llm_status(cfg["llm"]["url"])
@@ -1322,7 +1365,7 @@ def main_area() -> None:
           types = {"Tous les types": None, "Détections": "detection", "Mises à jour d'incident": "detection_update",
                    "Changements de playbook": "playbook_update",
                    "Décisions humaines": "human_decision", "Retours analyste": "feedback", "Réentraînements": "retrain",
-                   "Connexions": "login"}
+                   "Injections d'attaque": "injection", "Connexions": "login"}
           rtype = f1.selectbox("Type d'entrée", list(types))
           inc = f2.text_input("Incident", placeholder="ex. INC-5BC1DA8F12 (facultatif)")
           records = store.audit_records(types[rtype], inc.strip() or None)
@@ -1358,7 +1401,7 @@ def main_area() -> None:
           kinds = {"detection": "Détection", "detection_update": "Mise à jour", "playbook_update": "Playbook",
                    "human_decision": "Décision humaine",
                    "feedback": "Retour analyste", "retrain": "Réentraînement",
-                   "login": "Connexion"}
+                   "injection": "Injection (labo)", "login": "Connexion"}
           table([{"seq": r["seq"], "ts": short_ts(r["timestamp"]), "type": kinds.get(r["record_type"], r["record_type"]),
                   "inc": r["incident_id"] or "–", "what": r["action_taken"] or r["comment"] or "",
                   "op": r["human_operator_id"] or "agent", "hash": f'<span class="ct-mono">{r["hash"][:12]}…</span>'}
