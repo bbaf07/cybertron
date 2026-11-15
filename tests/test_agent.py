@@ -78,12 +78,39 @@ def test_validation_humaine_approve_reject_escalate(agent):
     assert agent.store.verify_audit()["ok"]
 
 
-def test_trafic_anormal_escalade_avec_ticket(agent):
-    lines = [line(type="network", timestamp=ts(i * 15), src_ip="10.0.1.13", dst_ip="203.0.113.9", dst_port=443,
-                  bytes_out=30_000_000, requests=10) for i in range(6)]
-    inc = agent.ingest_lines(lines)[0]
+def exfil_lines(src="10.0.1.13", n=6):
+    return [line(type="network", timestamp=ts(i * 15), src_ip=src, dst_ip="203.0.113.9", dst_port=443,
+                 bytes_out=30_000_000, requests=10) for i in range(n)]
+
+
+def test_trafic_anormal_alerte_immediate_escalade_en_attente_humaine(agent):
+    inc = agent.ingest_lines(exfil_lines())[0]
     assert inc["attack_type"] == "abnormal_traffic" and inc["playbook"] == "PB-ESCALATE"
-    assert agent.store.tickets()[0]["incident_id"] == inc["incident_id"]
+    assert inc["status"] == PENDING and "alerte affichée" in inc["action_taken"]
+    assert agent.store.tickets() == [] and agent.store.notifications() == []   # rien sans validation humaine
+
+
+def test_trafic_anormal_escalade_validee_cree_ticket_et_notification(agent):
+    inc = agent.ingest_lines(exfil_lines())[0]
+    done = agent.human_decision(inc["incident_id"], "approve", "analyste.n1", "exfiltration confirmée")
+    assert done["status"] == ESCALATED and "ticket" in done["action_taken"]
+    ticket = agent.store.tickets()[0]
+    assert ticket["incident_id"] == inc["incident_id"] and ticket["assignee"] == "analyste SOC"
+    assert agent.store.notifications(inc["incident_id"])[0]["recipient"] == "analyste SOC"
+    assert agent.store.quarantined_accounts() == []                 # valider une escalade ne met rien en quarantaine
+    assert agent.store.audit_records(record_type="human_decision")[0]["human_operator_id"] == "analyste.n1"
+
+
+def test_trafic_anormal_rejet_et_escalade_directe(agent):
+    a = agent.ingest_lines(exfil_lines(src="10.0.1.13"))[0]
+    b = agent.ingest_lines(exfil_lines(src="10.0.1.14"))[0]
+    assert agent.human_decision(a["incident_id"], "reject", "analyste.n1", "sauvegarde prévue")["status"] == REJECTED
+    assert agent.store.tickets() == []
+    assert any(f["label"] == "false_positive" and f["source"] == "network" for f in agent.store.pending_feedback())
+    assert agent.human_decision(b["incident_id"], "escalate", "analyste.n1", "gravité forte")["status"] == ESCALATED
+    assert agent.store.tickets()[0]["assignee"] == "responsable SOC"
+    with pytest.raises(ValueError):
+        agent.human_decision(b["incident_id"], "approve", "analyste.n1", "déjà décidé")
 
 
 def test_journal_audit_trace_chaque_detection(agent):

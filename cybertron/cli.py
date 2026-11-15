@@ -100,7 +100,8 @@ def cmd_run(cfg, args) -> int:
     print(f"{s['parsed']} événements traités ({s['rejected_lines']} lignes rejetées), "
           f"{len(created)} incidents ouverts, temps de réponse moyen {s['latency_ms_mean']} ms.")
     pending = [i for i in created if i["status"] == "PENDING_HUMAN_VALIDATION"]
-    print(f"{len(pending)} quarantaine(s) en attente de validation dans le tableau de bord.")
+    print(f"{len(pending)} action(s) en attente de validation humaine dans le tableau de bord "
+          "(quarantaines et escalades).")
     return 0
 
 

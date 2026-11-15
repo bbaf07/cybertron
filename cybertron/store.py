@@ -1,6 +1,6 @@
 """Persistance SQLite et journal d'audit immuable (doc. technique §3.2, §7.3, SNF-02).
 
-* L'état (incidents, IP bloquées, comptes en quarantaine, tickets, retours analyste, mesures)
+* L'état (incidents, IP bloquées, comptes en quarantaine, tickets, notifications, retours analyste, mesures)
   est stocké dans SQLite pour survivre à un redémarrage.
 * Le journal d'audit est double : table SQLite ``audit_log`` + fichier JSON append-only.
   Chaque ligne est scellée par un hash SHA-256 chaîné au hash précédent ; des déclencheurs
@@ -50,6 +50,8 @@ CREATE TABLE IF NOT EXISTS quarantined_accounts (user TEXT PRIMARY KEY, quaranti
                                                  approved_by TEXT);
 CREATE TABLE IF NOT EXISTS tickets (ticket_id TEXT PRIMARY KEY, created_at TEXT, incident_id TEXT,
                                     priority TEXT, assignee TEXT, summary TEXT, status TEXT);
+CREATE TABLE IF NOT EXISTS notifications (notification_id TEXT PRIMARY KEY, created_at TEXT, incident_id TEXT,
+                                          recipient TEXT, channel TEXT, message TEXT);
 CREATE TABLE IF NOT EXISTS feedback (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT, incident_id TEXT,
                                      label TEXT, source TEXT, vector TEXT, analyst TEXT, comment TEXT,
                                      used_in_version INTEGER);
@@ -168,6 +170,19 @@ class Store:
         self._exec("INSERT INTO tickets VALUES (?,?,?,?,?,?,?)",
                    (ticket_id, utc_now(), incident_id, priority, assignee, summary, "OUVERT"))
         return ticket_id
+
+    def notify(self, incident_id: str, recipient: str, message: str, channel: str = "tableau de bord") -> str:
+        """Notification simulée (aucun envoi réel : elle est seulement inscrite dans la base)."""
+        notification_id = f"NTF-{uuid.uuid4().hex[:8].upper()}"
+        self._exec("INSERT INTO notifications VALUES (?,?,?,?,?,?)",
+                   (notification_id, utc_now(), incident_id, recipient, channel, message))
+        return notification_id
+
+    def notifications(self, incident_id: str | None = None) -> list[dict]:
+        if incident_id:
+            return self._rows("SELECT * FROM notifications WHERE incident_id = ? ORDER BY created_at DESC",
+                              (incident_id,))
+        return self._rows("SELECT * FROM notifications ORDER BY created_at DESC")
 
     def blocked_ips(self) -> list[dict]:
         return self._rows("SELECT * FROM blocked_ips ORDER BY blocked_at DESC")

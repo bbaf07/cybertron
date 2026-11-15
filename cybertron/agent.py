@@ -5,8 +5,8 @@ Chaîne pour chaque événement ingéré :
   2. variables sur fenêtres glissantes ;
   3. détection hybride : signatures (prioritaires) puis Isolation Forest ;
   4. regroupement en incident (une alerte par type d'attaque et par entité) ;
-  5. choix du playbook dans la table de décision, puis déclenchement (quarantaine verrouillée en
-     PENDING_HUMAN_VALIDATION) ;
+  5. choix du playbook dans la table de décision, puis déclenchement (quarantaine et escalade
+     verrouillées en PENDING_HUMAN_VALIDATION ; l'alerte, elle, est immédiate) ;
   6. explication (LLM local ou modèles de phrases) dans le budget de temps restant ;
   7. inscription dans le journal d'audit scellé.
 """
@@ -147,8 +147,8 @@ class CyberTronAgent:
             explanation=text, explanation_mode=mode, action_proposed=incident["action_proposed"],
             action_taken=action)
         if status == PENDING:
-            log.info("Quarantaine en attente de validation humaine : %s (%s)", incident["entity"],
-                        incident["incident_id"])
+            log.info("%s en attente de validation humaine : %s (%s)", pb["name"], incident["entity"],
+                     incident["incident_id"])
         return incident
 
     def _maybe_upgrade(self, incident_id: str, event: LogEvent, det: Detection) -> None:

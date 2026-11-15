@@ -74,7 +74,7 @@ def incident_report(store: Store, incident_id: str) -> str:
     elif inc["status"] == PENDING:
         lines.append("- En attente de validation par un analyste.")
     else:
-        lines.append("- Playbook exécuté automatiquement (alerte ou escalade), sans validation requise.")
+        lines.append("- Playbook exécuté automatiquement (alerte et blocage simulé de l'IP), sans validation requise.")
     lines += ["", "## Preuves (journal d'audit scellé SHA-256)", "", "| Horodatage | Type | Hash |", "|---|---|---|"]
     for rec in audit:
         lines.append(f"| {rec['timestamp']} | {rec['record_type']} | `{rec['hash'][:16]}…` |")
