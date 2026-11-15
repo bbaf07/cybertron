@@ -7,8 +7,10 @@ playbook ou une règle de correspondance sans toucher au code. Le fichier est va
 L'agent choisit le playbook avec la première règle de ``selection`` qui correspond à la détection
 (type d'attaque, règle, détecteur, gravité, confiance) : ni le ML ni le LLM ne peuvent inventer une
 réponse. Un playbook enchaîne des étapes composables (alerte, blocage d'IP, quarantaine, verrouillage
-de compte, ticket, notification, escalade, rapport). Toutes sont simulées (laboratoire) : elles sont
-seulement inscrites dans la base CyberTron.
+de compte, ticket, notification, escalade, rapport). Par défaut (``response.mode: simulated``), elles
+sont seulement inscrites dans la base CyberTron. En mode ``real``, le blocage d'IP, la quarantaine et le
+verrouillage de compte appellent en plus ``cybertron.response`` (pare-feu, ``usermod -L``), avec liste
+blanche, essai à blanc, annulation et audit.
 
 Supervision humaine : une étape marquée ``requires_human`` attend la décision signée d'un analyste
 (l'incident passe en ``PENDING_HUMAN_VALIDATION``). Les étapes sans validation, comme l'alerte, partent
@@ -262,8 +264,10 @@ def severity(attack_type: str, trigger: str, confidence: float) -> str:
 class PlaybookRunner:
     """Exécute les étapes d'un playbook (simulées) et la décision humaine."""
 
-    def __init__(self, store: Store, book: PlaybookBook | None = None, reports_dir: str | Path | None = None):
+    def __init__(self, store: Store, book: PlaybookBook | None = None, reports_dir: str | Path | None = None,
+                 responder=None):
         self.store = store
+        self.responder = responder if responder is not None and getattr(responder, "real", False) else None
         self.book = book or default_book()
         self.reports_dir = Path(reports_dir) if reports_dir else None
 
@@ -278,6 +282,8 @@ class PlaybookRunner:
         text = " + ".join(done)
         if held:
             waiting = " + ".join(_step_text(s) for s in held)
+            if self.responder:              # mode réel : l'étape validée exécutera vraiment la commande
+                waiting = waiting.replace(" simulée", "").replace(" simulé", "")
             return PENDING, (f"{text} ; " if text else "") + f"{waiting} : en attente de validation humaine"
         return AUTO_EXECUTED, text or "aucune action"
 
@@ -328,6 +334,8 @@ class PlaybookRunner:
             if incident["entity_type"] != "ip":
                 return ""
             self.store.block_ip(incident["entity"], iid)
+            if self.responder:
+                return self.responder.block_ip(incident["entity"], iid, operator or "agent")["text"]
             return f"IP {incident['entity']} bloquée (simulation)"
         if action in CONTAINMENT:
             account = self._account(step, incident)
@@ -335,8 +343,13 @@ class PlaybookRunner:
                 return ""
             if action == "quarantine":
                 self.store.quarantine(account, iid, operator or "agent")
+            else:
+                self.store.lock_account(account, iid, operator or "agent")
+            if self.responder:       # mode réel : la quarantaine verrouille le compte sur la machine protégée
+                prefix = "quarantaine : " if action == "quarantine" else ""
+                return prefix + self.responder.lock_account(account, iid, operator or "agent")["text"]
+            if action == "quarantine":
                 return f"compte {account} mis en quarantaine (simulation)"
-            self.store.lock_account(account, iid, operator or "agent")
             return f"compte {account} verrouillé (simulation)"
         if action == "ticket":
             priority = step["priority"]

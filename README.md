@@ -9,9 +9,10 @@ fixe, explique sa décision en français (LLM local Ollama ou modèles de phrase
 grâce aux retours de l'analyste. La supervision reste humaine : aucune quarantaine n'est exécutée sans
 validation, et chaque décision est scellée dans un journal d'audit SHA-256.
 
-> **Usage strictement limité au laboratoire.** Toutes les données sont simulées (adresses de documentation
-> 192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24) et toutes les actions sont simulées : blocage d'IP,
-> quarantaine et tickets sont seulement inscrits dans la base CyberTron. Le logiciel refuse de démarrer si
+> **Usage strictement limité au laboratoire.** Par défaut, les données sont simulées (adresses de
+> documentation 192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24) et toutes les actions sont simulées : blocage
+> d'IP, quarantaine et tickets sont seulement inscrits dans la base CyberTron. Pour les tests réels sur les
+> machines du labo, voir [Tests réels (mode réel)](#tests-réels-mode-réel). Le logiciel refuse de démarrer si
 > `lab.mode` n'est pas `lab` ou si le LLM configuré n'est pas local.
 
 ## Démarrage rapide (Windows, Python 3.10+)
@@ -125,6 +126,9 @@ dossier du projet (sous Windows, précédez `python` de `.venv\Scripts\`).
 | `python -m cybertron run` | rejoue `live_stream.jsonl` dans l'agent (base persistante) |
 | `python -m cybertron inject <scénario> [--ip …] [--user …] [--intensite …]` | injecte une attaque simulée dans l'agent (voir plus bas) |
 | `python -m cybertron inject --fichier evenements.jsonl` | injecte un fichier JSONL d'événements personnalisés |
+| `python -m cybertron ecouter [--suivre] [--collecter]` | connecteur de journaux réels (auth.log, rsyslog, Zeek) : analyse ou collecte du normal |
+| `python -m cybertron train --depuis-reels` | réentraîne sur les journaux réels normaux collectés (promotion conditionnelle) |
+| `python -m cybertron actions [--details]` / `annuler ACT-… --operateur <nom>` | actions réelles (mode réel) et leur annulation |
 | `python -m cybertron bench` | débit (P5), temps d'entraînement (P9), mémoire (P10) |
 | `python -m cybertron bilan` | rapport avant / après F17 dans `docs/rapports/` (après `demo` et `bench`) |
 | `python -m cybertron verify-audit` | vérifie la chaîne SHA-256 du journal d'audit |
@@ -133,7 +137,7 @@ dossier du projet (sous Windows, précédez `python` de `.venv\Scripts\`).
 | `python -m cybertron add-analyst <nom>` | crée un compte analyste (`--replace` pour changer le mot de passe) |
 | `python -m cybertron list-analysts` / `remove-analyst <nom>` | liste ou supprime les comptes |
 | `python -m cybertron reset --yes` | efface base, journal, modèles et rapports (pas les comptes) |
-| `python -m pytest` | 100 tests unitaires et de bout en bout (lancés aussi par GitHub Actions à chaque envoi) |
+| `python -m pytest` | 142 tests unitaires et de bout en bout (lancés aussi par GitHub Actions à chaque envoi) |
 
 La liste détaillée des changements apportés à la version de départ est dans [`CHANGEMENTS.md`](CHANGEMENTS.md).
 
@@ -167,6 +171,104 @@ Garde-fou laboratoire : toute adresse IP (option `--ip`, champ du panneau ou lig
 appartenir aux plages de documentation RFC 5737 (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24) ou au
 réseau interne simulé 10.0.0.0/8. Les autres sont refusées (pour un fichier, ligne par ligne). Rien n'est
 envoyé sur un réseau : l'injection n'écrit que dans l'agent.
+
+## Tests réels (mode réel)
+
+Pour les tests en direct, l'équipe prend trois rôles, sur trois machines virtuelles d'un réseau isolé (ou
+sur une seule machine) : la **machine protégée** (client, serveur SSH), l'**attaquant** et **CyberTron**.
+Utilisez de préférence un sous-réseau en 10.x.x.x (par exemple 10.10.10.0/24) : c'est celui qu'acceptent
+aussi le panneau d'injection et la commande `inject`.
+
+### 1. Brancher les vrais journaux (connecteur)
+
+Dans `config/settings.yaml`, section `connector` : mettez `enabled: true` et indiquez les fichiers à lire.
+
+| Type de source | Fichier | Ce qui est lu |
+|---|---|---|
+| `auth_log` | `/var/log/auth.log` (RHEL : `/var/log/secure`) | sshd : échecs et succès de connexion ; sudo : commandes accordées ou refusées ; su |
+| `syslog` | par exemple `/var/log/cybertron/distant.log` | mêmes lignes, reçues d'une autre machine par rsyslog (formats classique, ISO et RFC 5424) |
+| `zeek_conn` | `/opt/zeek/logs/current/conn.log` | connexions réseau vues par Zeek (TSV ou JSON) : adresses, port, octets envoyés |
+
+Chaque ligne est traduite dans le même format que les journaux simulés : signatures, ML, playbooks,
+explications et audit fonctionnent sans changement. Les lignes sans rapport (cron, systemd…) sont
+ignorées, les lignes illisibles rejetées et comptées, sans arrêter le flux.
+
+Pour recevoir les journaux de la machine protégée sur CyberTron avec rsyslog : sur la machine protégée,
+une ligne `auth,authpriv.* @@IP_DE_CYBERTRON:514` dans `/etc/rsyslog.d/50-cybertron.conf` ; sur CyberTron,
+un module `imtcp` sur le port 514 qui écrit dans `/var/log/cybertron/distant.log`. Zeek, s'il est
+installé, observe l'interface réseau du labo.
+
+```bash
+python -m cybertron ecouter                  # lit les fichiers une fois et analyse
+python -m cybertron ecouter --suivre         # suit les fichiers en continu (comme tail -F), Ctrl+C pour arrêter
+python -m cybertron ecouter --suivre --depuis-fin --duree 600   # seulement les nouvelles lignes, 10 minutes
+```
+
+L'état du connecteur (fichiers présents, événements lus, lignes rejetées) s'affiche dans la barre
+latérale du tableau de bord.
+
+### 2. Apprendre le normal des vraies machines
+
+Avant les attaques, laissez les machines vivre normalement (connexions, quelques `sudo`), puis :
+
+```bash
+python -m cybertron ecouter --collecter      # écrit les journaux normaux dans data/reels_normaux.jsonl (aucune détection)
+python -m cybertron train --depuis-reels     # nouvelle version du modèle : base simulée + journaux réels
+```
+
+La nouvelle version passe par la **promotion conditionnelle** : elle n'est mise en service que si elle
+fait au moins aussi bien que l'ancienne sur la journée de validation (sinon, retour à l'ancienne, tracé
+dans l'audit). `--reels-seulement` n'utilise que les journaux réels ; `--fichier` lit un autre fichier.
+
+### 3. Passer les réponses en mode réel
+
+Section `response` de `config/settings.yaml` :
+
+```yaml
+response:
+  mode: real                # simulated (défaut) | real
+  dry_run: true             # commencez par l'essai à blanc : commandes construites et journalisées, pas exécutées
+  firewall: auto            # nftables si présent, sinon iptables
+  sudo: true                # si le compte utilisé n'est pas root
+  target:
+    host: 10.10.10.20       # « local » ou l'IP de la machine protégée (commandes envoyées par SSH)
+    user: cybertron
+    key_path: /home/cybertron/.ssh/id_labo   # clé SSH dédiée, jamais de mot de passe
+  whitelist:
+    ips: [10.10.10.10, 10.10.10.1]   # CyberTron, poste d'administration, passerelle : jamais bloqués
+    users: [root, admin-labo]        # jamais verrouillés
+```
+
+Ce qui est exécuté :
+
+* **blocage d'IP** : `nft add element inet cybertron bloques4 { IP }` (la table `inet cybertron` et sa
+  règle de rejet sont créées au premier blocage), ou en secours `iptables -I INPUT -s IP -m comment
+  --comment cybertron -j DROP` ;
+* **quarantaine ou verrouillage de compte** : `usermod -L -e 1 compte` (l'expiration bloque aussi les
+  connexions par clé SSH ; `lock_expire: false` pour `usermod -L` seul).
+
+Sécurité :
+
+* **validation humaine inchangée** : la quarantaine attend toujours la décision signée d'un analyste ; un
+  rejet n'exécute rien. Pour exiger aussi une validation avant chaque blocage d'IP, ajoutez
+  `requires_human: true` à l'étape `block_ip` dans `config/playbooks.yaml` ;
+* **essai à blanc** (`dry_run: true`) : à utiliser pour la première répétition ;
+* **réseau du laboratoire** : seule une IP de `lab.networks` peut être bloquée (par défaut, plages privées
+  dont 10.0.0.0/8 et plages de documentation) ; une plage publique dans `lab.networks` ou une machine
+  visée hors du labo empêchent CyberTron de démarrer ;
+* **liste blanche** : la boucle locale, la machine visée et les IP de `whitelist.ips` ne sont jamais
+  bloquées, `root` et les comptes de `whitelist.users` jamais verrouillés ;
+* **délai maximal** par commande (`timeout_seconds`, 10 s par défaut) ;
+* **audit** : chaque action (exécutée, à blanc, refusée, en échec) et chaque annulation est scellée dans le
+  journal d'audit avec la commande exacte (types « Action réelle » et « Annulation d'action ») ;
+* **annulation** : `python -m cybertron actions` liste les actions en place,
+  `python -m cybertron annuler ACT-… --operateur votre.nom` débloque l'IP ou déverrouille le compte
+  (`nft delete element …`, `iptables -D …`, `usermod -U -e "" …`). Dans le tableau de bord, la barre
+  latérale montre le mode de réponse et les actions en place, avec un bouton **Annuler l'action** pour
+  l'analyste connecté.
+
+Les mesures (`evaluate`, `adapt`, `validate`, `bench`, `bilan`) restent toujours simulées, même en mode
+réel : elles ne touchent jamais au pare-feu.
 
 ## Architecture
 

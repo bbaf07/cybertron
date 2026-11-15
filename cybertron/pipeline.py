@@ -32,15 +32,14 @@ from collections import defaultdict
 from pathlib import Path
 
 from .agent import CyberTronAgent
-from .features import ML_FEATURES, FeatureEngine, vector
+from .features import ML_FEATURES, FeatureEngine, engine_from_config, vector
 from .ml import AnomalyDetector
 from .parser import LogEvent, read_jsonl
 from .store import Store, utc_now
 
 
 def _engine(cfg: dict) -> FeatureEngine:
-    bh = cfg.get("business_hours", {})
-    return FeatureEngine(bh.get("start", 7), bh.get("end", 19))
+    return engine_from_config(cfg)
 
 
 def training_vectors(cfg: dict, events: list[LogEvent]) -> dict[str, list[list[float]]]:
@@ -67,7 +66,8 @@ def _f1(precision, recall):
 
 def evaluate(cfg: dict, detector: AnomalyDetector, events: list[LogEvent]) -> dict:
     """Rejoue un jeu étiqueté dans un agent isolé (base en mémoire, sans LLM) et mesure."""
-    agent = CyberTronAgent(cfg, store=Store(":memory:"), detector=detector, explain=False)
+    agent = CyberTronAgent(cfg, store=Store(":memory:"), detector=detector, explain=False,
+                           real_responses=False)
     agent.process_stream(events)
     incidents = agent.store.list_incidents()
 
@@ -145,7 +145,8 @@ def simulated_review(cfg: dict, detector: AnomalyDetector, events: list[LogEvent
     Dans le tableau de bord, ces retours sont saisis par un vrai analyste ; ici on les simule pour
     obtenir une mesure reproductible.
     """
-    agent = CyberTronAgent(cfg, store=Store(":memory:"), detector=detector, explain=False)
+    agent = CyberTronAgent(cfg, store=Store(":memory:"), detector=detector, explain=False,
+                           real_responses=False)
     agent.process_stream(events)
     normals, attacks = defaultdict(list), defaultdict(list)
     fp_incidents, detected = 0, set()
@@ -332,3 +333,49 @@ def adaptation_markdown(r: dict) -> str:
         "",
     ]
     return "\n".join(lines)
+
+
+def train_from_real(cfg: dict, real_events: list[LogEvent], operator: str = "cli", store: Store | None = None,
+                    include_simulated: bool = True, validation_events: list[LogEvent] | None = None) -> dict:
+    """Entraîne une version candidate sur les journaux réels normaux collectés par le connecteur.
+
+    Par défaut, la base normale simulée (``train_normal.jsonl``) est gardée et complétée par les
+    journaux réels : le modèle apprend le normal des vraies machines sans oublier le reste. Sans modèle
+    en service, la candidate est mise en service directement. Sinon, elle passe par la promotion
+    conditionnelle sur la journée de validation (rappel non dégradé, précision ou F1 au moins égal)."""
+    if not real_events:
+        raise RuntimeError("Aucun journal réel normal : lancez d'abord `python -m cybertron ecouter --collecter`.")
+    data = Path(cfg["paths"]["data_dir"])
+    events = list(real_events)
+    base = data / "train_normal.jsonl"
+    simulated = 0
+    if include_simulated and base.exists():
+        sim = read_jsonl(base)
+        simulated = len(sim)
+        events = sim + events
+    events.sort(key=lambda e: e.ts)
+    by_source = {s: sum(1 for e in real_events if e.type == s) for s in ML_FEATURES}
+    candidate = train(cfg, events, save=False)
+    missing = [s for s in ML_FEATURES if s not in candidate.models]
+    current = AnomalyDetector.load(cfg["paths"]["models_dir"])
+    summary = {"real_events": len(real_events), "real_by_source": by_source, "simulated_events": simulated,
+               "sources_without_model": missing}
+    if current is None:
+        candidate.version = AnomalyDetector.next_version(cfg["paths"]["models_dir"])
+        candidate.save(cfg["paths"]["models_dir"])
+        if store is not None:
+            store.append_audit("retrain", None, operator=operator, decision="promote",
+                               detection={"real_training": summary},
+                               comment=f"modèle v{candidate.version} entraîné sur {len(real_events)} journaux réels "
+                                       f"normaux (+ {simulated} simulés), premier modèle : mis en service")
+        return {**summary, "promoted": True, "kept_version": candidate.version,
+                "candidate_version": candidate.version, "reason": "premier modèle : mis en service"}
+    if validation_events is None:
+        path = data / "validation_day.jsonl"
+        if not path.exists():
+            raise RuntimeError("Journée de validation absente (promotion conditionnelle impossible) : "
+                               "lancez `python -m cybertron simulate`.")
+        validation_events = read_jsonl(path)
+    candidate.version = max(candidate.version, current.version + 1)
+    result = promote_or_rollback(cfg, current, candidate, validation_events, operator, store, len(real_events))
+    return {**summary, **{k: result[k] for k in ("promoted", "kept_version", "candidate_version", "reason")}}

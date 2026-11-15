@@ -56,6 +56,10 @@ CREATE TABLE IF NOT EXISTS notifications (notification_id TEXT PRIMARY KEY, crea
 CREATE TABLE IF NOT EXISTS feedback (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT, incident_id TEXT,
                                      label TEXT, source TEXT, vector TEXT, analyst TEXT, comment TEXT,
                                      used_in_version INTEGER);
+CREATE TABLE IF NOT EXISTS real_actions (action_id TEXT PRIMARY KEY, created_at TEXT, incident_id TEXT, kind TEXT,
+                                         target TEXT, host TEXT, backend TEXT, dry_run INTEGER, status TEXT,
+                                         command TEXT, rollback TEXT, output TEXT, operator TEXT,
+                                         rolled_back_at TEXT, rolled_back_by TEXT);
 CREATE TABLE IF NOT EXISTS evaluations (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT, name TEXT,
                                         model_version INTEGER, metrics TEXT);
 """
@@ -64,7 +68,7 @@ AUDIT_FIELDS = ["event_id", "timestamp", "record_type", "incident_id", "raw_log_
                 "llm_explanation", "explanation_mode", "action_proposed", "action_taken", "human_operator_id",
                 "decision", "comment", "prev_hash"]
 JSON_COLUMNS = {"key_vars", "feature_vector", "raw_log", "ground_truth", "raw_log_snapshot",
-                "detection_metadata", "vector", "metrics"}
+                "detection_metadata", "vector", "metrics", "command", "rollback"}
 
 
 def utc_now() -> str:
@@ -199,6 +203,32 @@ class Store:
 
     def tickets(self) -> list[dict]:
         return self._rows("SELECT * FROM tickets ORDER BY created_at DESC")
+
+    # ------------------------------------------- actions réelles (mode real)
+    def add_real_action(self, action: dict) -> None:
+        cols = list(action)
+        values = [_dumps(v) if k in JSON_COLUMNS else v for k, v in action.items()]
+        self._exec(f"INSERT INTO real_actions ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})", values)
+
+    def update_real_action(self, action_id: str, **fields) -> None:
+        sets = ", ".join(f"{k} = ?" for k in fields)
+        self._exec(f"UPDATE real_actions SET {sets} WHERE action_id = ?", list(fields.values()) + [action_id])
+
+    def get_real_action(self, action_id: str) -> dict | None:
+        rows = self._rows("SELECT * FROM real_actions WHERE action_id = ?", (action_id,))
+        return rows[0] if rows else None
+
+    def real_actions(self, status: str | None = None) -> list[dict]:
+        if status:
+            return self._rows("SELECT * FROM real_actions WHERE status = ? ORDER BY created_at DESC", (status,))
+        return self._rows("SELECT * FROM real_actions ORDER BY created_at DESC")
+
+    def active_real_action(self, kind: str, target: str, host: str, dry_run: bool = False) -> dict | None:
+        """Action encore en place (exécutée ou à blanc, pas annulée) sur la même cible et la même machine."""
+        rows = self._rows("SELECT * FROM real_actions WHERE kind = ? AND target = ? AND host = ? "
+                          "AND dry_run = ? AND status IN ('executed', 'dry_run') ORDER BY created_at DESC LIMIT 1",
+                          (kind, target, host, int(bool(dry_run))))
+        return rows[0] if rows else None
 
     # ----------------------------------------------------- retours analyste
     def add_feedback(self, incident_id: str | None, label: str, source: str, vector: list | None,

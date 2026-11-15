@@ -8,7 +8,8 @@
 # Le LLM ne choisit jamais : l'agent applique la première règle de « selection » qui correspond
 # à la détection (type d'attaque, règle déclenchante, détecteur, gravité, confiance).
 #
-# Étapes disponibles (toutes simulées, rien ne sort du laboratoire) :
+# Étapes disponibles (simulées par défaut ; avec response.mode: real dans settings.yaml, block_ip,
+# quarantine et lock_account exécutent aussi la commande système, avec liste blanche et annulation) :
 #   alert          alerte dans le tableau de bord
 #   block_ip       blocage simulé de l'IP source (si l'entité est une IP)
 #   quarantine     isolation simulée du compte

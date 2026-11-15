@@ -1,7 +1,8 @@
 # CyberTron (P2027-4) - Changements par rapport à la version de départ
 
 Version de départ : dépôt de Bryan (commit `58f5e6b`). Chaque point ci-dessous est un commit séparé, avec
-ses tests. Tout reste en mode laboratoire : données et actions simulées, adresses de documentation.
+ses tests. Tout reste en mode laboratoire : par défaut, données et actions simulées, adresses de documentation ;
+le mode réel (point 10) ne s'active que par configuration, sur le réseau du labo.
 
 ## Point 1 - Trafic anormal : escalade sous supervision humaine
 - `PB-ESCALATE` : l'alerte est immédiate, mais le ticket prioritaire et la notification de l'analyste SOC
@@ -56,3 +57,25 @@ ses tests. Tout reste en mode laboratoire : données et actions simulées, adres
 - Tests : `tests/test_injection.py` (chaque scénario déclenche sa règle et son playbook, paramètres,
   refus des adresses hors labo, YAML invalide, scénario ajouté sans code, fichier JSONL, commande CLI,
   panneau du tableau de bord).
+
+## Point 10 - Tests réels : journaux réels et réponses réelles
+- Connecteur de journaux réels (`cybertron/connector.py`, `python -m cybertron ecouter`) : `auth.log`
+  (sshd, sudo, su), lignes reçues par rsyslog (formats classique, ISO et RFC 5424), `conn.log` de Zeek
+  (TSV ou JSON). Lecture complète ou suivi en continu (`--suivre`, reprise après rotation), traduction
+  dans le schéma du pipeline, état écrit dans `data/connector_status.json`. Section `connector` de
+  `config/settings.yaml`.
+- Réponses réelles (`cybertron/response.py`) avec `response.mode: simulated | real` (défaut simulated) :
+  blocage d'IP par nftables (secours iptables), verrouillage de compte par `usermod -L`, en local ou par
+  SSH sur la machine protégée. Essai à blanc (`dry_run`), liste blanche d'IP et de comptes, garde-fou
+  réseau du labo (`lab.networks`, plages publiques refusées au démarrage), délai maximal, annulation
+  (`python -m cybertron actions` / `annuler`), chaque action scellée dans l'audit (`real_action`,
+  `real_rollback`). La validation humaine des playbooks est inchangée ; les mesures restent simulées.
+- `python -m cybertron ecouter --collecter` puis `train --depuis-reels` : apprentissage sur les journaux
+  réels normaux (avec la base simulée, ou `--reels-seulement`), soumis à la promotion conditionnelle.
+- `lab.internal_networks` : réseau « interne » réglable pour la variable `dst_is_external` (labo réel tout
+  en adresses privées).
+- Tableau de bord : mode de réponse, état du connecteur, actions réelles en place et bouton
+  **Annuler l'action** (analyste connecté) dans la barre latérale ; nouveaux types dans la vue Audit.
+- Tests : `tests/test_reel.py` (42 tests : parseurs sur des extraits réels dans `tests/fixtures`,
+  commandes exactes nftables, iptables et SSH avec exécution simulée, essai à blanc, refus liste blanche
+  et hors labo, délai dépassé, annulation, audit, playbooks avec validation humaine, CLI, tableau de bord).

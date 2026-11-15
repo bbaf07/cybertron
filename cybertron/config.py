@@ -63,6 +63,17 @@ def assert_lab_only(cfg: dict) -> None:
         raise LabSafetyError(
             "CyberTron ne fonctionne qu'en environnement de laboratoire (lab.mode doit valoir 'lab')."
         )
+    from .labnet import LabNetworkError, parse_networks
+    try:
+        parse_networks((cfg.get("lab") or {}).get("networks") or [], "lab.networks")
+        parse_networks((cfg.get("lab") or {}).get("internal_networks") or [], "lab.internal_networks")
+    except LabNetworkError as exc:
+        raise LabSafetyError(str(exc)) from exc
+    from .response import ResponseConfigError, check_response_config
+    try:
+        check_response_config(cfg)
+    except ResponseConfigError as exc:
+        raise LabSafetyError(str(exc)) from exc
     llm = cfg.get("llm", {})
     if llm.get("enabled"):
         host = urlparse(llm.get("url", "")).hostname or ""

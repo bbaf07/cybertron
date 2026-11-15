@@ -21,7 +21,7 @@ from typing import Iterable
 
 from .config import load_config
 from .explainer import Explainer, build_payload
-from .features import ML_FEATURES, FeatureEngine, vector
+from .features import ML_FEATURES, FeatureEngine, engine_from_config, vector
 from .ml import AnomalyDetector
 from .parser import LogEvent, ParseStats, parse_lines
 from .playbooks import AUTO_EXECUTED, PENDING, SEVERITIES, PlaybookRunner, book_from_config, severity
@@ -34,12 +34,13 @@ SEVERITY_RANK = {s: i for i, s in enumerate(SEVERITIES)}  # 0 = Critique
 
 class CyberTronAgent:
     def __init__(self, cfg: dict | None = None, store: Store | None = None,
-                 detector: AnomalyDetector | None = None, explain: bool = True):
+                 detector: AnomalyDetector | None = None, explain: bool = True, real_responses: bool = True):
+        """``real_responses=False`` : réponses toujours simulées, quel que soit ``response.mode`` (mesures,
+        évaluations, validation croisée : on ne touche jamais au pare-feu pendant un calcul)."""
         self.cfg = cfg or load_config()
         paths = self.cfg["paths"]
         self.store = store or Store(paths["database"], paths["audit_jsonl"])
-        bh = self.cfg.get("business_hours", {})
-        self.features = FeatureEngine(bh.get("start", 7), bh.get("end", 19))
+        self.features = engine_from_config(self.cfg)
         self.signatures = SignatureEngine(self.cfg)
         self.detector = detector if detector is not None else AnomalyDetector.load(paths["models_dir"])
         llm_cfg = dict(self.cfg)
@@ -47,7 +48,11 @@ class CyberTronAgent:
             llm_cfg = {**self.cfg, "llm": {**self.cfg.get("llm", {}), "enabled": False}}
         self.explainer = Explainer(llm_cfg, known_users=self.features.known_users)
         self.playbooks = book_from_config(self.cfg)
-        self.runner = PlaybookRunner(self.store, self.playbooks, paths.get("reports_dir"))
+        self.responder = None
+        if real_responses and (self.cfg.get("response") or {}).get("mode") == "real":
+            from .response import ResponseExecutor
+            self.responder = ResponseExecutor(self.cfg, self.store)
+        self.runner = PlaybookRunner(self.store, self.playbooks, paths.get("reports_dir"), self.responder)
         self.cooldown = float(self.cfg.get("incidents", {}).get("cooldown_seconds", 600))
         self.sla = float(self.cfg.get("sla", {}).get("response_time_seconds", 5))
         self.parse_stats = ParseStats()
@@ -234,6 +239,11 @@ class CyberTronAgent:
                                 comment=comment.strip())
         return self.store.get_incident(incident_id)
 
+    def rollback_action(self, action_id: str, operator: str) -> dict:
+        """Annule une action réelle (déblocage d'IP, déverrouillage de compte), tracée dans l'audit."""
+        from .response import ResponseExecutor
+        return (self.responder or ResponseExecutor(self.cfg, self.store)).rollback(action_id, operator)
+
     # -------------------------------------------------- boucle d'adaptation
     def label_incident(self, incident_id: str, label: str, analyst: str, comment: str = "") -> None:
         """Vue Adaptation : l'analyste marque un incident comme vrai ou faux positif."""
@@ -247,7 +257,8 @@ class CyberTronAgent:
 
     def report_missed_attack(self, raw_lines: list[str], analyst: str, comment: str = "") -> int:
         """Faux négatif : l'analyste fournit les journaux d'une attaque non détectée."""
-        engine = FeatureEngine(self.features.business_start, self.features.business_end)
+        engine = FeatureEngine(self.features.business_start, self.features.business_end,
+                               self.features.internal_networks)
         events = list(parse_lines(raw_lines))
         for e in events:
             f = engine.compute(e)

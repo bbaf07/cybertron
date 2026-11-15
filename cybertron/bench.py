@@ -60,7 +60,8 @@ def measure_training(cfg: dict, events) -> tuple[object, float]:
 
 
 def measure_throughput(cfg: dict, detector, events) -> dict:
-    agent = CyberTronAgent(cfg, store=Store(":memory:"), detector=detector, explain=False)
+    agent = CyberTronAgent(cfg, store=Store(":memory:"), detector=detector, explain=False,
+                           real_responses=False)
     start = time.perf_counter()
     agent.process_stream(events)
     elapsed = time.perf_counter() - start

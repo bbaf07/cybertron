@@ -36,6 +36,7 @@ if str(ROOT) not in sys.path:
 from cybertron import auth  # noqa: E402
 from cybertron.agent import CyberTronAgent  # noqa: E402
 from cybertron.config import load_config  # noqa: E402
+from cybertron.connector import read_status  # noqa: E402
 from cybertron.features import FEATURE_LABELS  # noqa: E402
 from cybertron.injection import ScenarioError, inject, scenarios_from_config  # noqa: E402
 from cybertron.parser import read_jsonl  # noqa: E402
@@ -565,7 +566,9 @@ def open_incident(incident_id: str) -> None:
 with st.sidebar:
     st.markdown('<div class="ct-side-name" style="display:flex;align-items:center;gap:10px">' + logo_svg("idle", still=True)
                 + 'CyberTron</div>'
-                '<div class="ct-side-sub">Supervision SOC du laboratoire. Aucune action réelle n\'est exécutée.</div>',
+                '<div class="ct-side-sub">Supervision SOC du laboratoire. '
+                + ("Mode réel : blocages et verrouillages exécutés sur les machines du labo."
+                   if agent.responder else "Aucune action réelle n\'est exécutée.") + '</div>',
                 unsafe_allow_html=True)
     st.markdown('<div class="ct-side-h">Analyste</div>', unsafe_allow_html=True)
     # Connexion obligatoire pour signer une décision : l'identité vient d'un compte, pas d'un champ libre
@@ -666,6 +669,48 @@ with st.sidebar:
         f'<div class="ct-status-line">Modèle : {esc(model)}</div>'
         + (f'<div class="ct-status-line">Lignes rejetées par le parseur : {agent.parse_stats.rejected}</div>'
            if agent.parse_stats.rejected else ""), unsafe_allow_html=True)
+
+    # Point 10 : mode de réponse, connecteur de journaux réels, annulation des actions réelles
+    st.markdown(f'<div class="ct-status-line">Réponses : '
+                f'{esc(agent.responder.describe() if agent.responder else "simulées (response.mode: simulated)")}</div>',
+                unsafe_allow_html=True)
+    conn_st = read_status(cfg)
+    if conn_st is None:
+        conn_lines = ["Connecteur : jamais lancé (python -m cybertron ecouter)"]
+    else:
+        conn_lines = [f"Connecteur : {conn_st.get('mode', '?')}, état du {short_ts(conn_st.get('updated_at'))}"]
+        for src in conn_st.get("sources", []):
+            if not src.get("enabled", True):
+                conn_lines.append(f"{src['name']} : désactivée")
+            else:
+                conn_lines.append(f"{src['name']} : {'présent' if src.get('exists') else 'fichier absent'}, "
+                                  f"{src.get('events', 0)} événement(s), {src.get('rejected', 0)} rejetée(s)")
+    st.markdown("".join(f'<div class="ct-status-line">{esc(t)}</div>' for t in conn_lines), unsafe_allow_html=True)
+    undoable = [a for a in store.real_actions() if a["status"] in ("executed", "dry_run")]
+    if undoable:
+        st.markdown('<div class="ct-side-h">Actions réelles en place</div>', unsafe_allow_html=True)
+        st.dataframe([{"Action": a["action_id"], "Type": "blocage IP" if a["kind"] == "block_ip" else "verrouillage",
+                       "Cible": a["target"], "Machine": a["host"],
+                       "Statut": "à blanc" if a["status"] == "dry_run" else "exécutée"} for a in undoable],
+                     hide_index=True, use_container_width=True)
+        if st.session_state.get("analyst"):
+            chosen = st.selectbox("Action à annuler", [a["action_id"] for a in undoable],
+                                  format_func=lambda x: next(f"{a['action_id']} ({a['target']})"
+                                                             for a in undoable if a["action_id"] == x))
+            if st.button("Annuler l'action", use_container_width=True):
+                try:
+                    res = agent.rollback_action(chosen, st.session_state["analyst"])
+                except (KeyError, ValueError) as exc:
+                    st.error(str(exc))
+                else:
+                    st.session_state["rollback_msg"] = res["text"]
+                    st.rerun()
+        else:
+            st.markdown('<div class="ct-status-line">Connectez-vous pour annuler une action.</div>',
+                        unsafe_allow_html=True)
+    if st.session_state.get("rollback_msg"):
+        st.markdown(f'<div class="ct-status-line">{esc(st.session_state.pop("rollback_msg"))}</div>',
+                    unsafe_allow_html=True)
 
 LIVE_STEP = {"Lente": 60, "Normale": 160, "Rapide": 450}  # journaux ingérés par tic d'1,5 s
 
@@ -1365,7 +1410,8 @@ def main_area() -> None:
           types = {"Tous les types": None, "Détections": "detection", "Mises à jour d'incident": "detection_update",
                    "Changements de playbook": "playbook_update",
                    "Décisions humaines": "human_decision", "Retours analyste": "feedback", "Réentraînements": "retrain",
-                   "Injections d'attaque": "injection", "Connexions": "login"}
+                   "Injections d'attaque": "injection", "Actions réelles": "real_action",
+                   "Annulations d'action": "real_rollback", "Connexions": "login"}
           rtype = f1.selectbox("Type d'entrée", list(types))
           inc = f2.text_input("Incident", placeholder="ex. INC-5BC1DA8F12 (facultatif)")
           records = store.audit_records(types[rtype], inc.strip() or None)
@@ -1401,7 +1447,8 @@ def main_area() -> None:
           kinds = {"detection": "Détection", "detection_update": "Mise à jour", "playbook_update": "Playbook",
                    "human_decision": "Décision humaine",
                    "feedback": "Retour analyste", "retrain": "Réentraînement",
-                   "injection": "Injection (labo)", "login": "Connexion"}
+                   "injection": "Injection (labo)", "real_action": "Action réelle",
+                   "real_rollback": "Annulation d'action", "login": "Connexion"}
           table([{"seq": r["seq"], "ts": short_ts(r["timestamp"]), "type": kinds.get(r["record_type"], r["record_type"]),
                   "inc": r["incident_id"] or "–", "what": r["action_taken"] or r["comment"] or "",
                   "op": r["human_operator_id"] or "agent", "hash": f'<span class="ct-mono">{r["hash"][:12]}…</span>'}

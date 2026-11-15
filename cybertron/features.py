@@ -65,20 +65,33 @@ INTERNAL_NETWORKS = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0
                                                       "127.0.0.0/8")]
 
 
-def _is_external(ip: str) -> int:
+def _is_external(ip: str, internal=None) -> int:
     try:
         addr = ipaddress.ip_address(ip)
     except ValueError:
         return 1
-    return 0 if any(addr in net for net in INTERNAL_NETWORKS) else 1
+    nets = internal if internal is not None else INTERNAL_NETWORKS
+    return 0 if any(addr.version == net.version and addr in net for net in nets) else 1
+
+
+def engine_from_config(cfg: dict) -> "FeatureEngine":
+    bh = (cfg or {}).get("business_hours", {})
+    internal = ((cfg or {}).get("lab") or {}).get("internal_networks")
+    nets = [ipaddress.ip_network(n, strict=False) for n in internal] if internal else None
+    return FeatureEngine(bh.get("start", 7), bh.get("end", 19), nets)
 
 
 class FeatureEngine:
-    """Maintient l'état des fenêtres glissantes et calcule les variables de chaque événement."""
+    """Maintient l'état des fenêtres glissantes et calcule les variables de chaque événement.
 
-    def __init__(self, business_start: int = 7, business_end: int = 19):
+    ``internal_networks`` : réseau « interne » du laboratoire (défaut : RFC 1918). Dans un labo réel
+    entièrement privé, on y met le seul sous-réseau des machines protégées, pour que la machine de
+    l'attaquant compte comme une destination externe (exfiltration, R-TR-01)."""
+
+    def __init__(self, business_start: int = 7, business_end: int = 19, internal_networks=None):
         self.business_start = business_start
         self.business_end = business_end
+        self.internal_networks = internal_networks
         self._auth_fail = defaultdict(deque)      # ip -> (t,)
         self._auth_users = defaultdict(deque)     # ip -> (t, user)
         self._priv_cmds = defaultdict(deque)      # user -> (t, denied)
@@ -148,7 +161,7 @@ class FeatureEngine:
             "log_bytes_out_per_min": round(math.log10(1 + bytes_min), 4),
             "requests_per_min": sum(q for _, _, q, _ in window),
             "distinct_dst_ports_60s": len({p for _, _, _, p in window}),
-            "dst_is_external": _is_external(f["dst_ip"]),
+            "dst_is_external": _is_external(f["dst_ip"], self.internal_networks),
         }
 
 
