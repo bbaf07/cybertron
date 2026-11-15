@@ -1,4 +1,4 @@
-# CyberTron (P2027-4) — prototype
+# CyberTron (P2027-4) — agent IA de cybersécurité de laboratoire
 
 [![Tests](https://github.com/bbaf07/cybertron/actions/workflows/tests.yml/badge.svg)](https://github.com/bbaf07/cybertron/actions/workflows/tests.yml)
 
@@ -20,7 +20,7 @@ validation, et chaque décision est scellée dans un journal d'audit SHA-256.
 cd Documents\CyberTron\cybertron
 python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
-.venv\Scripts\python -m cybertron demo          # simule, entraîne, mesure, réentraîne (~20 s)
+.venv\Scripts\python -m cybertron demo          # simule, entraîne, mesure, réentraîne (≈ 15 s)
 .venv\Scripts\python -m cybertron add-analyst analyste.n1   # compte analyste (mot de passe demandé)
 .venv\Scripts\streamlit run dashboard\app.py    # tableau de bord : http://localhost:8501
 ```
@@ -72,6 +72,47 @@ NVIDIA récent, RTX 5060), surtout quand un prompt très différent a été envo
 passe alors au secours le temps qu'Ollama recharge le modèle. Une mise à jour d'Ollama ou du pilote
 NVIDIA devrait corriger ce défaut. Sur processeur seul, le modèle génère environ 7 fois moins vite et la
 plupart des explications passent au secours.
+
+## Utilisation du tableau de bord
+
+Pas besoin d'être développeur : les commandes ci-dessous se tapent dans un terminal ouvert dans le
+dossier du projet (sous Windows, précédez `python` de `.venv\Scripts\`).
+
+1. **Lancer.** La première fois, `python -m cybertron demo` prépare le laboratoire (journaux simulés,
+   modèle entraîné, mesures). Ensuite `streamlit run dashboard/app.py`, puis ouvrez
+   http://localhost:8501 dans le navigateur.
+2. **Se connecter.** Créez une fois votre compte avec `python -m cybertron add-analyst votre.nom` (le mot
+   de passe est demandé dans le terminal). Dans le tableau de bord, ouvrez la barre latérale (flèche en
+   haut à gauche) et entrez votre identifiant et votre mot de passe. Sans connexion, on peut regarder,
+   mais pas décider.
+3. **Lecture en direct.** Dans la barre latérale, activez **Lecture en direct** : la journée simulée
+   défile et les attaques apparaissent au fil de l'eau dans la file d'incidents (ou cliquez sur
+   **Tout ingérer** pour tout charger d'un coup).
+4. **Injecter une attaque.** Une fois connecté, le panneau **Injecter une attaque** de la barre latérale
+   permet de déclencher vous-même une attaque simulée : choisissez le scénario (force brute, sudo en
+   pleine nuit, exfiltration…), éventuellement une IP de laboratoire et un compte, l'intensité, puis
+   **Injecter**. L'incident arrive dans la file quelques secondes plus tard.
+5. **Valider.** Les incidents marqués en ambre attendent votre décision (quarantaine d'un compte,
+   escalade d'un trafic anormal). Cliquez dessus : la vue **Enquête** montre l'explication, les journaux
+   et les valeurs observées. Choisissez approuver, rejeter (faux positif) ou escalader, écrivez une
+   justification et validez. Rien n'est exécuté pour de vrai : tout est simulé.
+6. **Analyser.** La vue **Analyse** montre la chronologie, les mesures avant / après réentraînement, et
+   permet de qualifier les alertes, de signaler une attaque manquée puis de **Réentraîner** le modèle.
+   Le nouveau modèle n'est gardé que s'il fait au moins aussi bien que l'ancien.
+7. **Audit.** La vue **Audit** liste tout ce qui s'est passé (détections, décisions, injections,
+   connexions). **Vérifier l'intégrité** recalcule la chaîne de hash : la moindre modification est
+   détectée. Le journal s'exporte en JSON ou CSV.
+
+## Équipe (groupe G2.4, ECE Paris, M1)
+
+* Boyekon Bafalak Alane Bryan
+* Djuidje Martine Anouchka
+* Kumela Nya Océane
+* Momo Fouejio Epiphan
+* Ngongang Fournier
+* Tchapmo Kamini Guy Junior
+* Wabo Mba Miguel
+* Zegou Megnizon Loe
 
 ## Commandes
 
@@ -238,37 +279,59 @@ Résultat : les réglages actuels des privilèges et du réseau sont confirmés 
 | Précision des alertes | 86,4 % (85,7-88,9) | 91,6 % (88,9-92,3) |
 | Faux incidents par journée | 3,8 (3-4) | 2,2 (2-3) |
 
-## Résultats mesurés (`python -m cybertron adapt`)
+## Résultats mesurés (`python -m cybertron bilan`)
 
-Le rapport complet et à jour (attaques connues, nouvelles attaques jamais vues, robustesse sur 5 mondes,
-apport des signatures, performance) est produit par `python -m cybertron bilan` dans
-`docs/rapports/rapport_avant_apres.md` (et `.html`, `.json`). Le tableau ci-dessous date de la version
-de départ.
+Chiffres du rapport F17 `docs/rapports/rapport_avant_apres.md` (et `.html`, `.json`), produit par
+`python -m cybertron demo`, `bench` puis `bilan`. Chaque mesure se fait sur une journée jamais utilisée
+pour apprendre ni pour décider la promotion.
+
+**Attaques connues** (`test_day`, modèle v1 -> v2, candidate promue) :
 
 | Indicateur | Avant | Après | Cible |
 |---|---|---|---|
 | Rappel (scénarios détectés) | 100 % (24/24) | 100 % (24/24) | ≥ 90 % |
-| Taux de faux positifs (événements normaux) | 1,13 % | 0,15 % | ≤ 10 % |
-| Précision des alertes | 92,3 % | 100 % | +10 points |
-| Temps de réponse (ingestion → playbook) | ≈ 11 ms, max 40 ms | idem | < 5 s |
+| Taux de faux positifs (événements normaux) | 1,1 % | 0,1 % | ≤ 10 % |
+| Précision des alertes | 92,3 % | 100 % | |
+| F1 | 96,0 % | 100 % | |
+| Incidents (dont faux) | 26 (2) | 24 (0) | |
+| Temps de réponse moyen / max | 5,2 / 21,2 ms | 5,3 / 21,0 ms | < 5 s |
 
-**Gain de précision : +7,7 points**, sous la cible de +10 points. Ce n'est pas une régression : la
-détection est meilleure dès le départ grâce aux réglages validés (92,3 % au lieu de 85,7 %), et le
-résultat après adaptation est le même (100 %). Sur cette journée, +7,7 points est d'ailleurs **le gain
-maximal possible** : partant de 92,3 %, la précision ne peut pas dépasser 100 %. La cible de +10 points ne
-peut donc être atteinte qu'en partant d'un modèle moins bon.
+**Nouvelles attaques jamais vues** (P4 ; force brute très lente et exfiltration fractionnée, absentes de
+l'apprentissage ; `novel_test_day`, modèle v2 -> v3, candidate promue) :
 
-Contrôle sur quatre autres journées jamais vues : le rappel reste à 100 % et la précision après adaptation
-vaut 92,3 %, 100 %, 96 % et 96 % (gain de +3,4 à +7,7 points).
+| Indicateur | Avant | Après | Cible |
+|---|---|---|---|
+| Rappel (scénarios détectés) | 87,5 % (28/32) | 100 % (32/32) | **+10 points** |
+| dont force brute | 66,7 % | 100 % | |
+| Taux de faux positifs (événements normaux) | 0,4 % | 0,4 % | ≤ 10 % |
+| Précision des alertes | 100 % | 97,0 % | |
+| F1 | 93,3 % | 98,5 % | |
 
-**Plusieurs journées de retours ?** Mesuré avec 1 à 4 journées de retours successives : les journées 2 et
-3 ne changent rien, et la 4ᵉ dégrade la précision (environ −3,8 points en moyenne). La cause est vérifiée :
-ce n'est pas le recalibrage du seuil sur les attaques manquées (le résultat est identique quand on
-l'interdit), mais les exemples normaux ajoutés. Le One-Class SVM réapprend toute sa frontière à chaque
-réentraînement, et ces exemples la déforment au point de faire apparaître de nouvelles fausses alertes.
-La boucle reste donc à une journée de retours.
+**Gain de détection P4 : +12,5 points**, au-dessus de la cible de +10 points. Le prix est une fausse
+alerte de plus (une passerelle VPN légitime ressemble à la force brute très lente).
+
+**Robustesse sur 5 mondes simulés indépendants** (graines 9000 à 9004) : la candidate est promue
+dans les 10 cas et le rappel ne baisse jamais.
+
+| Moyenne sur 5 mondes | Rappel avant -> après | Précision avant -> après |
+|---|---|---|
+| Attaques connues | 100 % -> 100 % | 90,3 % -> 94,6 % |
+| Nouvelles attaques | 87,5 % -> 100 % (+12,5 pts dans chaque monde) | 88,8 % -> 93,8 % |
+
+**Signatures R-PA et R-TR** : elles n'ajoutent aucun faux incident et ne changent pas le taux de faux
+positifs. Seules, sans ML, elles détectent 83,3 % des scénarios connus avec 0 faux incident : un filet de
+sécurité explicable, indépendant du modèle.
+
+**Performance** (`python -m cybertron bench`, Python 3.13, Linux, sans LLM) :
+
+| Mesure | Valeur | Cible |
+|---|---|---|
+| Débit d'ingestion (P5) | ≈ 4 400 événements/s | ≥ 200 |
+| Entraînement sur 10 jours, 53 781 événements (P9) | ≈ 2,6 s | ≤ 300 s |
+| Mémoire, pic du processus hors LLM (P10) | ≈ 744 Mo (pic Python 124 Mo) | ≤ 2 048 Mo |
 
 Limite à connaître : les données sont simulées par l'équipe, donc ces chiffres valent pour ce laboratoire.
+Les valeurs exactes changent légèrement d'une machine à l'autre pour les temps et la mémoire.
 
 ## Docker (laboratoire isolé)
 
@@ -285,6 +348,18 @@ Architecture réseau, vérifiée avec Docker Desktop 4.99 :
 * un relais nginx sans privilèges (`docker/nginx.conf`) est le seul conteneur relié au réseau publié ; il
   transmet le tableau de bord, WebSocket compris, sur `127.0.0.1:8501` et nulle part ailleurs ;
 * les conteneurs CyberTron et nginx tournent sans privilèges, et le relais est en lecture seule.
+
+Configuration dans Docker : le dossier `config/` est **copié dans l'image** au moment du build
+(`COPY config/ config/` dans `docker/Dockerfile`), y compris `settings.yaml`, `playbooks.yaml` et
+`scenarios.yaml`. Après une modification de ces fichiers, relancez `docker compose up --build`. Pour les
+modifier sans reconstruire l'image, décommentez la ligne `./config:/app/config:ro` dans
+`docker-compose.yml` (montage en lecture seule). Cette variante n'a pas été testée sous Docker.
+
+Injecter une attaque dans le conteneur :
+
+```bash
+docker compose exec cybertron python -m cybertron inject force-brute-rapide
+```
 
 Créer un compte analyste dans le conteneur (le mot de passe est demandé dans le terminal) :
 
