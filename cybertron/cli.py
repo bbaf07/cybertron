@@ -8,6 +8,7 @@ Commandes :
   run           rejoue un flux dans l'agent (base persistante, utilisée par le tableau de bord)
   verify-audit  vérifie l'intégrité du journal d'audit (chaîne SHA-256)
   bench         mesure le débit, le temps d'entraînement et la mémoire (P5, P9, P10)
+  bilan         écrit le rapport avant / après (F17) dans docs/rapports (Markdown, HTML, JSON)
   report        génère le rapport post-incident Markdown d'un incident
   reset         efface la base, le journal d'audit, les modèles et les rapports
   demo          enchaîne simulate, train, evaluate, adapt (attaques connues) et adapt --scenario nouvelles
@@ -204,6 +205,14 @@ def cmd_bench(cfg, args) -> int:
     return 0
 
 
+def cmd_bilan(cfg, args) -> int:
+    from .bilan import build
+    build(cfg, worlds=args.mondes, out_dir=args.out)
+    out = Path(args.out) if args.out else Path(__file__).resolve().parent.parent / "docs" / "rapports"
+    print(f"Rapport F17 : {out / 'rapport_avant_apres.md'} (et .html, .json)")
+    return 0
+
+
 def cmd_validate(cfg, args) -> int:
     from .validation import run_validation
     print(f"Validation croisée : {args.selection} mondes de sélection, {args.holdout} mondes de contrôle "
@@ -238,6 +247,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--no-llm", action="store_true", help="utiliser seulement les modèles de phrases")
     sub.add_parser("verify-audit")
     sub.add_parser("bench", help="débit (P5), temps d'entraînement (P9) et mémoire (P10)")
+    p = sub.add_parser("bilan", help="rapport avant / après F17 dans docs/rapports (après demo et bench)")
+    p.add_argument("--mondes", type=int, default=5, help="mondes indépendants pour la robustesse (0 : aucun)")
+    p.add_argument("--out", help="dossier de sortie (défaut : docs/rapports)")
     p = sub.add_parser("report"); p.add_argument("incident_id")
     p = sub.add_parser("reset"); p.add_argument("--yes", action="store_true")
     sub.add_parser("demo")
@@ -254,7 +266,7 @@ def main(argv: list[str] | None = None) -> int:
     cfg = load_config(args.config)
     handlers = {"simulate": cmd_simulate, "train": cmd_train, "evaluate": cmd_evaluate, "adapt": cmd_adapt,
                 "run": cmd_run, "verify-audit": cmd_verify, "report": cmd_report, "reset": cmd_reset,
-                "demo": cmd_demo, "validate": cmd_validate, "bench": cmd_bench,
+                "demo": cmd_demo, "validate": cmd_validate, "bench": cmd_bench, "bilan": cmd_bilan,
                 "add-analyst": cmd_add_analyst, "list-analysts": cmd_list_analysts, "remove-analyst": cmd_remove_analyst}
     return handlers[args.command](cfg, args)
 
