@@ -7,6 +7,7 @@ Commandes :
   adapt         boucle d'adaptation : retours analyste, réentraînement, mesures avant / après
   run           rejoue un flux dans l'agent (base persistante, utilisée par le tableau de bord)
   verify-audit  vérifie l'intégrité du journal d'audit (chaîne SHA-256)
+  bench         mesure le débit, le temps d'entraînement et la mémoire (P5, P9, P10)
   report        génère le rapport post-incident Markdown d'un incident
   reset         efface la base, le journal d'audit, les modèles et les rapports
   demo          enchaîne simulate, train, evaluate, adapt (attaques connues) et adapt --scenario nouvelles
@@ -187,6 +188,22 @@ def cmd_remove_analyst(cfg, args) -> int:
     return 0 if ok else 1
 
 
+def cmd_bench(cfg, args) -> int:
+    from .bench import run_bench
+    r = run_bench(cfg)
+    t, m = r["training"], r["memory"]
+    print(f"Entraînement (P9, cible ≤ 300 s) : {t['fit_seconds']} s sur {t['events']} événements "
+          f"(+ {t['load_seconds']} s de lecture).")
+    for name, x in r["throughput"].items():
+        print(f"Débit (P5, cible ≥ 200 év./s) sur {name} : {x['events_per_second']} év./s "
+              f"({x['events']} événements en {x['seconds']} s, {x['incidents']} incidents)")
+    print(f"Débit global : {r['throughput_overall_events_per_second']} év./s")
+    rss = f", pic du processus {m['process_peak_rss_mb']} Mo" if m["process_peak_rss_mb"] else ""
+    print(f"Mémoire (P10, cible ≤ 2 Go hors LLM) : pic Python {m['tracemalloc_peak_mb']} Mo{rss}.")
+    print(f"Résultats : {Path(cfg['paths']['reports_dir']) / 'bench.json'}")
+    return 0
+
+
 def cmd_validate(cfg, args) -> int:
     from .validation import run_validation
     print(f"Validation croisée : {args.selection} mondes de sélection, {args.holdout} mondes de contrôle "
@@ -220,6 +237,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("run"); p.add_argument("--dataset", default="live_stream.jsonl")
     p.add_argument("--no-llm", action="store_true", help="utiliser seulement les modèles de phrases")
     sub.add_parser("verify-audit")
+    sub.add_parser("bench", help="débit (P5), temps d'entraînement (P9) et mémoire (P10)")
     p = sub.add_parser("report"); p.add_argument("incident_id")
     p = sub.add_parser("reset"); p.add_argument("--yes", action="store_true")
     sub.add_parser("demo")
@@ -236,7 +254,7 @@ def main(argv: list[str] | None = None) -> int:
     cfg = load_config(args.config)
     handlers = {"simulate": cmd_simulate, "train": cmd_train, "evaluate": cmd_evaluate, "adapt": cmd_adapt,
                 "run": cmd_run, "verify-audit": cmd_verify, "report": cmd_report, "reset": cmd_reset,
-                "demo": cmd_demo, "validate": cmd_validate,
+                "demo": cmd_demo, "validate": cmd_validate, "bench": cmd_bench,
                 "add-analyst": cmd_add_analyst, "list-analysts": cmd_list_analysts, "remove-analyst": cmd_remove_analyst}
     return handlers[args.command](cfg, args)
 
