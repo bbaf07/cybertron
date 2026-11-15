@@ -32,6 +32,17 @@ playbooks:
       - action: alert
       - action: block_ip
 
+  PB-BF-COMPROMIS:
+    name: "Alerte, blocage IP & escalade (compte peut-être compromis)"
+    description: >-
+      Succès de connexion juste après une série d'échecs (R-BF-02) : le mot de passe a peut-être été
+      trouvé. En plus de l'alerte et du blocage, le responsable SOC reçoit un ticket P1 et une notification.
+    steps:
+      - action: alert
+      - action: block_ip
+      - action: escalate
+        to: responsable SOC
+
   PB-QUARANTINE:
     name: "Quarantaine du compte"
     steps:
@@ -64,6 +75,8 @@ playbooks:
 # Critères possibles dans « when » : attack_type, trigger, detector (signature ou ml), severity,
 # min_confidence, entity_type. Une liste veut dire « l'une de ces valeurs ».
 selection:
+  - when: {attack_type: brute_force, trigger: R-BF-02}
+    playbook: PB-BF-COMPROMIS
   - when: {attack_type: brute_force}
     playbook: PB-ALERT-BLOCK
   - when: {attack_type: privilege_abuse}

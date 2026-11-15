@@ -56,6 +56,29 @@ def test_succes_apres_rafale_passe_en_critique(agent):
     assert agent.store.audit_records(record_type="detection_update")
 
 
+def test_succes_apres_rafale_escalade_au_responsable_soc(agent):
+    """R-BF-02 : alerte + blocage + escalade (ticket P1 et notification du responsable SOC)."""
+    lines = brute_force_lines(ip="198.51.100.78", n=8)
+    lines.append(line(type="auth", timestamp=ts(17), user="alice", src_ip="198.51.100.78", status="success"))
+    inc = agent.ingest_lines(lines)[0]
+    stored = agent.store.get_incident(inc["incident_id"])
+    assert stored["playbook"] == "PB-BF-COMPROMIS" and stored["status"] == AUTO_EXECUTED
+    assert agent.store.blocked_ips()[0]["ip"] == "198.51.100.78"
+    tickets = agent.store.tickets()
+    assert len(tickets) == 1 and tickets[0]["assignee"] == "responsable SOC" and tickets[0]["priority"] == "P1"
+    assert agent.store.notifications(inc["incident_id"])[0]["recipient"] == "responsable SOC"
+    assert "escalade" in stored["action_taken"]
+    assert agent.store.audit_records(record_type="playbook_update", incident_id=inc["incident_id"])
+    # un autre succès dans la même rafale ne crée pas de second ticket
+    agent.ingest_lines([line(type="auth", timestamp=ts(19), user="alice", src_ip="198.51.100.78", status="success")])
+    assert len(agent.store.tickets()) == 1
+
+
+def test_rafale_sans_succes_pas_d_escalade(agent):
+    agent.ingest_lines(brute_force_lines(ip="198.51.100.79", n=12))
+    assert agent.store.tickets() == [] and agent.store.notifications() == []
+
+
 def test_abus_de_privileges_verrouille_en_attente_humaine(agent):
     inc = agent.ingest_lines(abuse_lines())[0]
     assert inc["attack_type"] == "privilege_abuse" and inc["status"] == PENDING

@@ -1069,7 +1069,7 @@ def main_area() -> None:
                   for rec in store.audit_records(incident_id=i["incident_id"]):
                       if rec["record_type"] == "detection":
                           items.append(("d", rec["timestamp"], f"Détection, playbook {i['playbook']} déclenché"))
-                      elif rec["record_type"] == "detection_update":
+                      elif rec["record_type"] in ("detection_update", "playbook_update"):
                           items.append(("d", rec["timestamp"], rec["comment"]))
                       elif rec["record_type"] == "human_decision":
                           items.append(("h", rec["timestamp"], f"Décision « {rec['decision']} » de {rec['human_operator_id']}"))
@@ -1105,6 +1105,10 @@ def main_area() -> None:
                       f'<dt>Confiance</dt><dd>{i["confidence"]:.2f}</dd>'
                       + (f'<dt>Décision</dt><dd>{esc(i["decision"])} par {esc(i["decided_by"])} : '
                          f'{esc(i["decision_comment"])}</dd>' if i["decided_by"] else "")
+                      + "".join(f'<dt>Ticket</dt><dd>{esc(t["ticket_id"])} ({esc(t["priority"])}) pour {esc(t["assignee"])}</dd>'
+                                for t in store.tickets() if t["incident_id"] == i["incident_id"])
+                      + "".join(f'<dt>Notification</dt><dd>{esc(n["recipient"])} · {esc(short_ts(n["created_at"]))}</dd>'
+                                for n in store.notifications(i["incident_id"]))
                       + '</dl></div><p class="ct-src">Toutes les actions sont simulées : rien n\'est exécuté hors du '
                       'laboratoire.</p></div>', unsafe_allow_html=True)
                   if i["status"] == PENDING:
@@ -1290,6 +1294,7 @@ def main_area() -> None:
                   "précédent : la moindre modification casse la chaîne.")
           f1, f2 = st.columns([1, 1])
           types = {"Tous les types": None, "Détections": "detection", "Mises à jour d'incident": "detection_update",
+                   "Changements de playbook": "playbook_update",
                    "Décisions humaines": "human_decision", "Retours analyste": "feedback", "Réentraînements": "retrain",
                    "Connexions": "login"}
           rtype = f1.selectbox("Type d'entrée", list(types))
@@ -1324,7 +1329,8 @@ def main_area() -> None:
               else:
                   st.markdown('<div class="ct-bad">Altération détectée :<br>' + "<br>".join(esc(p) for p in res["problems"][:8])
                               + "</div>", unsafe_allow_html=True)
-          kinds = {"detection": "Détection", "detection_update": "Mise à jour", "human_decision": "Décision humaine",
+          kinds = {"detection": "Détection", "detection_update": "Mise à jour", "playbook_update": "Playbook",
+                   "human_decision": "Décision humaine",
                    "feedback": "Retour analyste", "retrain": "Réentraînement",
                    "login": "Connexion"}
           table([{"seq": r["seq"], "ts": short_ts(r["timestamp"]), "type": kinds.get(r["record_type"], r["record_type"]),

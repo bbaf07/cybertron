@@ -23,7 +23,7 @@ from .explainer import Explainer, build_payload
 from .features import ML_FEATURES, FeatureEngine, vector
 from .ml import AnomalyDetector
 from .parser import LogEvent, ParseStats, parse_lines
-from .playbooks import PENDING, SEVERITIES, PlaybookRunner, book_from_config, severity
+from .playbooks import AUTO_EXECUTED, PENDING, SEVERITIES, PlaybookRunner, book_from_config, severity
 from .signatures import Detection, SignatureEngine
 from .store import Store, utc_now
 
@@ -170,14 +170,42 @@ class CyberTronAgent:
         sev = new_sev if graver else inc["severity"]
         detector = "signature" if det.source == "signature" else inc["detector"]
         trigger = inc["trigger"] if det.trigger in inc["trigger"].split(" + ") else f"{inc['trigger']} + {det.trigger}"
+        confidence = max(inc["confidence"], det.confidence)
+        key_vars = {**(inc["key_vars"] or {}), **det.key_vars}
         self.store.update_incident(incident_id, severity=sev, detector=detector, trigger=trigger,
-                                   confidence=max(inc["confidence"], det.confidence),
-                                   key_vars={**(inc["key_vars"] or {}), **det.key_vars})
+                                   confidence=confidence, key_vars=key_vars)
         self.store.append_audit("detection_update", incident_id, raw_log=event.raw,
                                 detection={"detector": det.source, "trigger": det.trigger,
                                            "confidence": det.confidence, "key_vars": det.key_vars,
                                            "severity": sev},
                                 comment=f"incident confirmé par {det.trigger} ; sévérité {inc['severity']} -> {sev}")
+        self._maybe_switch_playbook({**inc, "severity": sev, "detector": detector, "trigger": trigger,
+                                     "confidence": confidence, "key_vars": key_vars}, event)
+
+    def _maybe_switch_playbook(self, inc: dict, event: LogEvent) -> None:
+        """La table de décision est réappliquée quand un incident ouvert change (nouvelle règle, gravité).
+
+        Exemple : un incident ouvert par R-BF-01 (alerte + blocage) reçoit ensuite R-BF-02 (succès après
+        les échecs) : il passe au playbook PB-BF-COMPROMIS, et seules les étapes manquantes (l'escalade
+        vers le responsable SOC) sont exécutées. Rien ne change après une décision humaine."""
+        if inc["status"] not in (AUTO_EXECUTED, PENDING) or inc.get("decided_by"):
+            return
+        pb = self.playbooks.select(inc["attack_type"], inc["trigger"], inc["detector"], inc["severity"],
+                                   inc["confidence"], inc["entity_type"])
+        if pb["id"] == inc["playbook"]:
+            return
+        old = self.playbooks.playbooks.get(inc["playbook"], {"steps": []})
+        already = [s for s in old["steps"] if not s["requires_human"]]
+        status, action = self.runner.trigger(inc, playbook=pb, skip=already)
+        if inc["status"] == PENDING and status != PENDING:
+            status = PENDING                     # une validation déjà demandée reste due
+        taken = f"{inc['action_taken']} ; {action}" if action and action != "aucune action" else inc["action_taken"]
+        self.store.update_incident(inc["incident_id"], playbook=pb["id"], status=status, action_taken=taken,
+                                   action_proposed=f"{pb['name']} : {pb['action']}")
+        self.store.append_audit("playbook_update", inc["incident_id"], raw_log=event.raw,
+                                action_proposed=f"{pb['name']} : {pb['action']}", action_taken=action,
+                                comment=f"playbook {inc['playbook']} -> {pb['id']} (règle {inc['trigger']}, "
+                                        f"gravité {inc['severity']})")
 
     # -------------------------------------------------- supervision humaine
     def human_decision(self, incident_id: str, decision: str, operator: str, comment: str) -> dict:

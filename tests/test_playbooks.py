@@ -21,6 +21,7 @@ def default_data() -> dict:
 def test_fichier_par_defaut_valide_et_table_de_decision():
     book = PlaybookBook.load()
     assert book.select("brute_force", "R-BF-01", "signature", "Élevé")["id"] == "PB-ALERT-BLOCK"
+    assert book.select("brute_force", "R-BF-01 + R-BF-02", "signature", "Critique")["id"] == "PB-BF-COMPROMIS"
     pq = book.select("privilege_abuse", "One-Class SVM", "ml", "Critique")
     assert pq["id"] == "PB-QUARANTINE" and pq["requires_human"]
     assert book.select("abnormal_traffic", "One-Class SVM", "ml", "Élevé")["id"] == "PB-ESCALATE"
