@@ -38,6 +38,7 @@ from cybertron.agent import CyberTronAgent  # noqa: E402
 from cybertron.config import load_config  # noqa: E402
 from cybertron.features import FEATURE_LABELS  # noqa: E402
 from cybertron.parser import read_jsonl  # noqa: E402
+from cybertron.ml import read_registry  # noqa: E402
 from cybertron.pipeline import evaluate  # noqa: E402
 from cybertron.playbooks import PENDING  # noqa: E402
 from cybertron.report import ATTACK_FR, export_audit, incident_report  # noqa: E402
@@ -614,6 +615,9 @@ with st.sidebar:
     st.markdown('<div class="ct-side-h">État du système</div>', unsafe_allow_html=True)
     llm_ok = llm_status(cfg["llm"]["url"])
     model = f"{agent.detector.label} v{agent.detector.version}" if agent.detector else "non entraîné"
+    _reg = read_registry(cfg["paths"]["models_dir"])
+    if _reg and _reg[-1].get("status") == "rejeté":
+        model += f" (v{_reg[-1]['version']} rejetée)"
     st.markdown(
         f'<div class="ct-status-line">Explications : {"LLM local (Ollama)" if llm_ok else "modèles de phrases (Ollama absent)"}</div>'
         f'<div class="ct-status-line">Modèle : {esc(model)}</div>'
@@ -649,7 +653,9 @@ def before_after() -> tuple[dict, dict] | None:
     if not evals:
         return None
     first = next((e["metrics"] for e in evals if e["name"] == "avant réentraînement"), evals[0]["metrics"])
-    return first, evals[-1]["metrics"]
+    # les mesures du scénario « nouvelles attaques » portent sur une autre journée : pas dans les indicateurs
+    usual = [e for e in evals if "nouvelles attaques" not in e["name"]] or evals
+    return first, usual[-1]["metrics"]
 
 
 def target_of(i: dict) -> str:
@@ -1252,9 +1258,18 @@ def main_area() -> None:
               if not st.session_state["analyst"].strip():
                   st.error("Connectez-vous dans la barre latérale (section Analyste).")
               else:
-                  res = agent.retrain(st.session_state["analyst"])
-                  st.toast(f"Modèle réentraîné : v{res['from_version']} → v{res['to_version']}.")
-                  st.rerun()
+                  try:
+                      with st.spinner("Réentraînement, puis comparaison des deux versions sur la journée de validation…"):
+                          res = agent.retrain(st.session_state["analyst"])
+                  except RuntimeError as exc:
+                      st.error(str(exc))
+                  else:
+                      if res["promoted"]:
+                          st.toast(f"Modèle v{res['to_version']} promu (remplace v{res['from_version']}).")
+                      else:
+                          st.toast(f"Modèle v{res['to_version']} rejeté : v{res['kept_version']} reste en service.")
+                      st.session_state["last_promotion"] = res
+                      st.rerun()
           test_path = Path(cfg["paths"]["data_dir"]) / "test_day.jsonl"
           if c2.button("Mesurer le modèle actuel", disabled=agent.detector is None or not test_path.exists(),
                        use_container_width=True, help="Rejoue la journée de test, jamais utilisée pour apprendre."):
@@ -1263,6 +1278,11 @@ def main_area() -> None:
               store.add_evaluation("mesure depuis le tableau de bord", m["model_version"], m)
               st.rerun()
 
+          lp = st.session_state.get("last_promotion")
+          if lp:
+              st.markdown(f'<div class="{"ct-ok" if lp["promoted"] else "ct-human"}">Dernier réentraînement : '
+                          f'v{lp["to_version"]} {"promu" if lp["promoted"] else "rejeté, v" + str(lp["kept_version"]) + " reste en service"}. '
+                          f'{esc(lp["reason"])}</div>', unsafe_allow_html=True)
           evals = store.evaluations()
           if evals:
               with st.expander("Historique des mesures"):
@@ -1278,14 +1298,20 @@ def main_area() -> None:
               with st.expander("Versions du modèle"):
                   reg = json.loads(registry.read_text(encoding="utf-8"))
                   table([{"v": f"v{r['version']}", "algo": r.get("algorithm", ""), "at": short_ts(r["trained_at"]),
+                          "status": r.get("status", "promu"), "why": (r.get("promotion") or {}).get("reason", ""),
                           "fb": sum(r["feedback_normals"].values()), "fn": sum(r["feedback_attacks"].values())}
                          for r in reversed(reg)],
-                        [("v", "Version"), ("algo", "Algorithme"), ("at", "Entraîné le"),
-                         ("fb", "Exemples normaux ajoutés"), ("fn", "Exemples d'attaque")], num={"fb", "fn"})
+                        [("v", "Version"), ("status", "Promotion"), ("algo", "Algorithme"), ("at", "Entraîné le"),
+                         ("fb", "Exemples normaux ajoutés"), ("fn", "Exemples d'attaque"), ("why", "Décision")],
+                        num={"fb", "fn"})
           report = Path(cfg["paths"]["reports_dir"]) / "adaptation_report.md"
           if report.exists():
               with st.expander("Rapport de mesures avant / après"):
                   st.markdown(report.read_text(encoding="utf-8"))
+          novel = Path(cfg["paths"]["reports_dir"]) / "adaptation_nouvelles_attaques.md"
+          if novel.exists():
+              with st.expander("Rapport avant / après, nouvelles attaques jamais vues (P4)"):
+                  st.markdown(novel.read_text(encoding="utf-8"))
 
       # ================================================================ Audit
       else:

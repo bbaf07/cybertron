@@ -48,4 +48,15 @@ def lab_data():
     test = LabSimulator(seed=13)
     test.normal_day(DAY0 + timedelta(days=4), drift=True)
     test.attack_mix(DAY0 + timedelta(days=4), per_type=4)
-    return {"train": events(train), "feedback": events(feedback), "test": events(test)}
+    validation = LabSimulator(seed=14)
+    validation.normal_day(DAY0 + timedelta(days=2), drift=True)
+    validation.attack_mix(DAY0 + timedelta(days=2), per_type=4)
+    out = {"train": events(train), "feedback": events(feedback), "test": events(test), "validation": events(validation)}
+    # Variantes « nouvelles » (force brute très lente, exfiltration fractionnée), absentes de l'apprentissage
+    for name, seed, offset in (("novel_feedback", 15, 8), ("novel_validation", 16, 9), ("novel_test", 17, 10)):
+        sim = LabSimulator(seed=seed)
+        sim.normal_day(DAY0 + timedelta(days=offset), drift=True)
+        sim.attack_mix(DAY0 + timedelta(days=offset), per_type=4)
+        sim.novel_mix(DAY0 + timedelta(days=offset), per_variant=2)
+        out[name] = events(sim)
+    return out

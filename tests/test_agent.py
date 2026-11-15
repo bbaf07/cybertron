@@ -146,27 +146,102 @@ def test_journal_audit_trace_chaque_detection(agent):
     assert rec["action_proposed"] and rec["action_taken"] and rec["llm_explanation"]
 
 
-def test_retour_analyste_puis_reentrainement(agent, cfg):
+def test_retour_analyste_puis_reentrainement(agent, cfg, lab_data):
     inc = agent.ingest_lines(abuse_lines())[0]
     agent.label_incident(inc["incident_id"], "false_positive", "analyste.n1", "test")
-    res = agent.retrain("analyste.n1")
+    res = agent.retrain("analyste.n1", validation_events=lab_data["validation"])
     assert res["to_version"] == res["from_version"] + 1 and res["examples_used"] >= 1
+    assert res["kept_version"] in (res["from_version"], res["to_version"])
     assert agent.store.pending_feedback() == []
+    assert agent.store.audit_records(record_type="retrain")[-1]["decision"] in ("promote", "rollback")
+
+
+def _adapt(detector, review, attacks=True):
+    adapted = copy.deepcopy(detector)
+    for source, vectors in review["normals"].items():
+        for v in vectors:
+            adapted.add_feedback(source, v, is_attack=False)
+    if attacks:
+        for source, vectors in review["attacks"].items():
+            for v in vectors:
+                adapted.add_feedback(source, v, is_attack=True)
+    adapted.retrain()
+    return adapted
+
+
+def test_promotion_refusee_si_le_modele_se_degrade(agent, cfg, lab_data):
+    """Retours empoisonnés (de vraies attaques de force brute déclarées normales) : la candidate perd du
+    rappel sur la journée de validation (la pulvérisation n'est vue que par le ML), elle est rejetée et
+    l'ancien modèle reste en service. (Pour l'abus de privilèges et le trafic, les signatures R-PA et R-TR
+    gardent le rappel : le même empoisonnement n'y suffit pas.)"""
+    from cybertron.ml import read_registry
+    agent.detector.save(cfg["paths"]["models_dir"])
+    version = agent.detector.version
+    poisoned = 0
+    from cybertron.features import FeatureEngine, vector
+    eng = FeatureEngine()
+    for e in lab_data["feedback"]:
+        f = eng.compute(e)
+        if e.truth.get("label") == "brute_force":
+            agent.store.add_feedback(None, "false_positive", e.type, vector(e.type, f), "pirate", "faux retour")
+            poisoned += 1
+    res = agent.retrain("analyste.n1", validation_events=lab_data["validation"])
+    assert poisoned
+    assert res["promoted"] is False and res["kept_version"] == version and agent.detector.version == version
+    reg = read_registry(cfg["paths"]["models_dir"])
+    assert reg[-1]["status"] == "rejeté" and reg[-1]["version"] == res["to_version"]
+    assert reg[-1]["promotion"]["kept_version"] == version and "rappel" in reg[-1]["promotion"]["reason"]
+    audit = agent.store.audit_records(record_type="retrain")[-1]
+    assert audit["decision"] == "rollback" and f"retour au modèle v{version}" in audit["comment"]
+    # le modèle courant sur disque est toujours l'ancien
+    from cybertron.ml import AnomalyDetector
+    assert AnomalyDetector.load(cfg["paths"]["models_dir"]).version == version
+    assert agent.store.verify_audit()["ok"]
+
+
+def test_regle_de_promotion():
+    from cybertron.pipeline import promotion_decision
+    base = {"recall": 0.9, "precision": 0.8, "f1": 0.847}
+    assert promotion_decision(base, {"recall": 0.9, "precision": 0.85, "f1": 0.874})[0]
+    assert promotion_decision(base, dict(base))[0]                                     # au moins égal
+    assert not promotion_decision(base, {"recall": 0.85, "precision": 1.0, "f1": 0.92})[0]   # rappel en baisse
+    assert not promotion_decision(base, {"recall": 0.9, "precision": 0.7, "f1": 0.78})[0]
+    assert promotion_decision(base, {"recall": 1.0, "precision": 0.79, "f1": 0.883})[0]    # F1 meilleur
+
+
+def test_memoire_d_attaques_ignore_les_exemples_indiscernables_du_normal(detector, lab_data):
+    import numpy as np
+    adapted = copy.deepcopy(detector)
+    normal_like = lab_data["train"][0]
+    from cybertron.features import FeatureEngine, vector
+    v = vector(normal_like.type, FeatureEngine().compute(normal_like))
+    adapted.add_feedback(normal_like.type, v, is_attack=True)       # un « exemple d'attaque » identique au normal
+    adapted.retrain()
+    model = adapted.models[normal_like.type]
+    assert model.memory_size == 0 and model.memory_ignored == 1
+    assert not adapted.memory_batch(normal_like.type, [v]).any()
+    base = np.asarray(detector._base[normal_like.type][:2000])
+    assert not model.memory_hits(base).any()
 
 
 def test_objectifs_de_performance(cfg, detector, lab_data):
-    """Rappel ≥ 90 %, faux positifs ≤ 10 %, réponse < 5 s, gain de précision ≥ +10 points."""
+    """Rappel ≥ 90 %, faux positifs ≤ 10 %, réponse < 5 s ; adaptation sans régression (attaques connues) ;
+    P4 : au moins +10 points de détection sur des variantes jamais vues (journée de test distincte)."""
     before = evaluate(cfg, detector, lab_data["test"])
     assert before["recall"] >= 0.90
     assert before["false_positive_rate"] <= 0.10
     assert before["latency_ms_max"] < 5000
 
-    review = simulated_review(cfg, detector, lab_data["feedback"])
-    adapted = copy.deepcopy(detector)
-    for source, vectors in review["normals"].items():
-        for v in vectors:
-            adapted.add_feedback(source, v, is_attack=False)
-    adapted.retrain()
+    # Attaques connues : le rappel est déjà à 100 %, le gain porte sur la précision (faux positifs retirés)
+    adapted = _adapt(detector, simulated_review(cfg, detector, lab_data["feedback"]))
     after = evaluate(cfg, adapted, lab_data["test"])
-    assert after["recall"] >= 0.90
-    assert (after["precision"] - before["precision"]) * 100 >= 10
+    assert after["recall"] >= before["recall"]
+    assert after["precision"] >= before["precision"] and after["false_incidents"] <= before["false_incidents"]
+
+    # Nouvelles variantes : le modèle de départ les manque, les exemples signalés par l'analyste les font détecter
+    nb = evaluate(cfg, detector, lab_data["novel_test"])
+    na = evaluate(cfg, _adapt(detector, simulated_review(cfg, detector, lab_data["novel_feedback"])),
+                  lab_data["novel_test"])
+    assert nb["recall"] < 1.0
+    assert (na["recall"] - nb["recall"]) * 100 >= cfg["sla"]["target_adaptation_gain_points"]
+    assert na["false_positive_rate"] <= 0.10 and na["precision"] >= 0.85

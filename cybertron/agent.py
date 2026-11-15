@@ -3,7 +3,7 @@
 Chaîne pour chaque événement ingéré :
   1. parsing / normalisation (lignes invalides ignorées et comptées) ;
   2. variables sur fenêtres glissantes ;
-  3. détection hybride : signatures (prioritaires) puis Isolation Forest ;
+  3. détection hybride : signatures (prioritaires) puis One-Class SVM et mémoire d'attaques ;
   4. regroupement en incident (une alerte par type d'attaque et par entité) ;
   5. choix du playbook dans la table de décision, puis déclenchement (quarantaine et escalade
      verrouillées en PENDING_HUMAN_VALIDATION ; l'alerte, elle, est immédiate) ;
@@ -16,6 +16,7 @@ from __future__ import annotations
 import logging
 import time
 import uuid
+from pathlib import Path
 from typing import Iterable
 
 from .config import load_config
@@ -73,12 +74,16 @@ class CyberTronAgent:
         vectors = [vector(e.type, f) for e, f in zip(events, feats)]
 
         scores = [None] * len(events)
+        memory = [False] * len(events)
         if self.detector is not None and self.detector.ready:
             for source in ML_FEATURES:
                 idx = [i for i, e in enumerate(events) if e.type == source]
                 if idx:
-                    for i, s in zip(idx, self.detector.score_batch(source, [vectors[i] for i in idx])):
-                        scores[i] = float(s)
+                    batch = [vectors[i] for i in idx]
+                    hits = self.detector.memory_batch(source, batch) if hasattr(self.detector, "memory_batch") \
+                        else [False] * len(idx)
+                    for i, s, h in zip(idx, self.detector.score_batch(source, batch), hits):
+                        scores[i], memory[i] = float(s), bool(h)
 
         created = []
         for i, event in enumerate(events):
@@ -88,7 +93,7 @@ class CyberTronAgent:
 
             detections: list[Detection] = self.signatures.evaluate(event.type, feats[i])
             if scores[i] is not None:
-                ml_det = self.detector.detection(event.type, feats[i], scores[i])
+                ml_det = self.detector.detection(event.type, feats[i], scores[i], memory[i])
                 if ml_det:
                     detections.append(ml_det)
             if not detections:
@@ -261,24 +266,39 @@ class CyberTronAgent:
         self.store.append_audit("feedback", incident["incident_id"], operator=analyst, decision=label,
                                 comment=comment)
 
-    def retrain(self, analyst: str) -> dict:
-        """Réinjecte les retours en attente dans le modèle et crée une nouvelle version."""
+    def retrain(self, analyst: str, validation_events: list[LogEvent] | None = None) -> dict:
+        """Réinjecte les retours en attente dans une version candidate du modèle.
+
+        Promotion conditionnelle : la candidate n'est mise en service que si elle fait au moins aussi
+        bien que le modèle actuel sur la journée de validation (rappel non dégradé, précision ou F1 au
+        moins égal). Sinon, retour à l'ancien modèle ; les deux cas sont tracés dans registry.json et
+        dans le journal d'audit. Les retours utilisés sont marqués consommés dans tous les cas."""
+        import copy
+
+        from .parser import read_jsonl
+        from .pipeline import promote_or_rollback
         if self.detector is None:
             raise RuntimeError("Aucun modèle entraîné : lancez d'abord `python -m cybertron train`.")
-        pending = self.store.pending_feedback()
+        if validation_events is None:
+            path = Path(self.cfg["paths"]["data_dir"]) / "validation_day.jsonl"
+            if not path.exists():
+                raise RuntimeError("Journée de validation absente : lancez `python -m cybertron simulate`.")
+            validation_events = read_jsonl(path)
+        candidate = copy.deepcopy(self.detector)
         used = 0
-        for fb in pending:
+        for fb in self.store.pending_feedback():
             if fb["vector"] is None or fb["label"] == "true_positive":
                 continue
-            self.detector.add_feedback(fb["source"], fb["vector"], is_attack=fb["label"] == "false_negative")
+            candidate.add_feedback(fb["source"], fb["vector"], is_attack=fb["label"] == "false_negative")
             used += 1
         before = self.detector.version
-        self.detector.retrain()
-        self.detector.save(self.cfg["paths"]["models_dir"])
-        self.store.mark_feedback_used(self.detector.version)
-        self.store.append_audit("retrain", None, operator=analyst, decision="retrain",
-                                comment=f"modèle v{before} -> v{self.detector.version}, {used} exemple(s) intégré(s)")
-        return {"from_version": before, "to_version": self.detector.version, "examples_used": used}
+        candidate.retrain()
+        result = promote_or_rollback(self.cfg, self.detector, candidate, validation_events, analyst, self.store, used)
+        if result["promoted"]:
+            self.detector = candidate
+        self.store.mark_feedback_used(result["candidate_version"])
+        return {"from_version": before, "to_version": result["candidate_version"], "examples_used": used,
+                "promoted": result["promoted"], "kept_version": result["kept_version"], "reason": result["reason"]}
 
     # ------------------------------------------------------------ indicateurs
     def stats(self) -> dict:

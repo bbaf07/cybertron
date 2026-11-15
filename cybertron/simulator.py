@@ -210,6 +210,41 @@ class LabSimulator:
                 t += timedelta(seconds=r.uniform(0.2, 0.9))
         return sid
 
+    # ------------------------------------------- nouvelles variantes (doc. technique §5.4)
+    def slow_brute_force(self, day: datetime) -> str:
+        """Force brute très lente : une tentative toutes les 100 à 160 s, chaque fois sur un compte
+        différent. Elle reste sous les seuils de R-BF-01 (5 échecs en 60 s) et, sans succès, de R-BF-02."""
+        r = self.r
+        sid = self._new_scenario("brute_force")
+        ip = f"198.51.100.{r.randint(2, 250)}"
+        t = self._rand_time(day, 0.5, 22)
+        targets = r.sample(list(EMPLOYEES) + ["root", "admin", "test", "oracle", "guest"], r.randint(8, 12))
+        for user in targets:
+            self._add("auth", t, "brute_force", sid, user=user, src_ip=ip, status="failure")
+            t += timedelta(seconds=r.uniform(100, 160))
+        return sid
+
+    def fragmented_exfiltration(self, day: datetime) -> str:
+        """Exfiltration fractionnée : morceaux de 1,5 à 4 Mo vers l'extérieur toutes les 1 à 2 min, sous
+        le seuil de R-TR-01 (10 Mo/min)."""
+        r = self.r
+        sid = self._new_scenario("abnormal_traffic")
+        src = r.choice(list(EMPLOYEES.values()))
+        dst = f"203.0.113.{r.randint(2, 250)}"
+        t = self._rand_time(day, 0.5, 22)
+        for _ in range(r.randint(10, 20)):
+            self._add("network", t, "abnormal_traffic", sid, src_ip=src, dst_ip=dst, dst_port=443, protocol="tcp",
+                      bytes_out=r.randint(1_500_000, 4_000_000), bytes_in=r.randint(1_000, 20_000),
+                      requests=r.randint(1, 3))
+            t += timedelta(seconds=r.uniform(60, 120))
+        return sid
+
+    def novel_mix(self, day: datetime, per_variant: int = 4) -> None:
+        """Variantes « nouvelles », absentes de l'apprentissage, réservées à la mesure de P4."""
+        for _ in range(per_variant):
+            self.slow_brute_force(day)
+            self.fragmented_exfiltration(day)
+
     def attack_mix(self, day: datetime, per_type: int = 8) -> None:
         half = per_type // 2
         for i in range(per_type):
@@ -249,7 +284,10 @@ def generate_datasets(data_dir: str | Path, train_days: int = 10, attacks_per_ty
     * ``train_normal.jsonl`` : journées normales, sans attaque ni dérive (base d'apprentissage ML) ;
     * ``feedback_day.jsonl`` : journée avec dérive et attaques, revue par l'analyste (retours) ;
     * ``test_day.jsonl``     : autre journée, jamais vue, pour mesurer avant / après réentraînement ;
-    * ``live_stream.jsonl``  : journée rejouée dans le tableau de bord.
+    * ``live_stream.jsonl``  : journée rejouée dans le tableau de bord ;
+    * ``validation_day.jsonl`` : journée qui décide de la promotion d'un modèle réentraîné ;
+    * ``novel_*_day.jsonl``  : mêmes rôles (retours, validation, test) avec, en plus, les variantes
+      « nouvelles » (force brute très lente, exfiltration fractionnée) pour mesurer P4.
     """
     data_dir = Path(data_dir)
     counts = {}
@@ -259,10 +297,17 @@ def generate_datasets(data_dir: str | Path, train_days: int = 10, attacks_per_ty
         sim.normal_day(day)
     counts["train_normal.jsonl"] = sim.write(data_dir / "train_normal.jsonl")
 
-    for name, seed, offset in [("feedback_day.jsonl", 2, 3), ("test_day.jsonl", 3, 4), ("live_stream.jsonl", 4, 7)]:
+    days = [("feedback_day.jsonl", 2, 3, False), ("test_day.jsonl", 3, 4, False), ("live_stream.jsonl", 4, 7, False),
+            # Ajouts G2.4 (graines distinctes : les journées ci-dessus sont inchangées)
+            ("validation_day.jsonl", 5, 2, False),
+            ("novel_feedback_day.jsonl", 6, 8, True), ("novel_validation_day.jsonl", 7, 9, True),
+            ("novel_test_day.jsonl", 8, 10, True)]
+    for name, seed, offset, novel in days:
         sim = LabSimulator(seed=seed)
         day = DAY0 + timedelta(days=offset)
         sim.normal_day(day, drift=True)
         sim.attack_mix(day, per_type=attacks_per_type)
+        if novel:
+            sim.novel_mix(day, per_variant=max(1, attacks_per_type // 2))
         counts[name] = sim.write(data_dir / name)
     return counts

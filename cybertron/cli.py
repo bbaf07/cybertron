@@ -9,7 +9,7 @@ Commandes :
   verify-audit  vérifie l'intégrité du journal d'audit (chaîne SHA-256)
   report        génère le rapport post-incident Markdown d'un incident
   reset         efface la base, le journal d'audit, les modèles et les rapports
-  demo          enchaîne simulate, train, evaluate et adapt
+  demo          enchaîne simulate, train, evaluate, adapt (attaques connues) et adapt --scenario nouvelles
 """
 
 from __future__ import annotations
@@ -79,13 +79,20 @@ def cmd_evaluate(cfg, args) -> int:
 
 
 def cmd_adapt(cfg, args) -> int:
+    from .pipeline import SCENARIOS
     store = Store(cfg["paths"]["database"], cfg["paths"]["audit_jsonl"])
-    report = run_adaptation(cfg, store)
-    _print_metrics("Avant réentraînement", report["before"])
-    _print_metrics("Après réentraînement", report["after"])
-    print(f"\nGain de précision : {report['precision_gain_points']:+} points "
-          f"(cible : +{cfg['sla']['target_adaptation_gain_points']}).")
-    print(f"Rapport : {Path(cfg['paths']['reports_dir']) / 'adaptation_report.md'}")
+    scenario = getattr(args, "scenario", "connues")
+    report = run_adaptation(cfg, store, scenario)
+    title = " - nouvelles attaques" if scenario == "nouvelles" else ""
+    _print_metrics("Avant réentraînement" + title, report["before"])
+    _print_metrics("Après réentraînement" + title, report["after"])
+    p = report["promotion"]
+    print(f"\nPromotion conditionnelle : {p['reason']}")
+    print(f"Modèle en service : v{p['kept_version']} (candidate v{p['candidate_version']}).")
+    print(f"Gain de détection (rappel) : {report['recall_gain_points']:+} points, précision "
+          f"{report['precision_gain_points']:+} points, F1 {report['f1_gain_points']:+} points "
+          f"(cible P4 : +{cfg['sla']['target_adaptation_gain_points']} points de détection).")
+    print(f"Rapport : {Path(cfg['paths']['reports_dir']) / (SCENARIOS[scenario]['report'] + '.md')}")
     return 0
 
 
@@ -138,11 +145,13 @@ def cmd_reset(cfg, args) -> int:
 
 def cmd_demo(cfg, args) -> int:
     args.attacks = 8
-    print("1/4 Simulation des journaux"); cmd_simulate(cfg, args)
-    print("\n2/4 Entraînement"); cmd_train(cfg, args)
+    print("1/5 Simulation des journaux"); cmd_simulate(cfg, args)
+    print("\n2/5 Entraînement"); cmd_train(cfg, args)
     args.dataset = "test_day.jsonl"
-    print("\n3/4 Évaluation"); cmd_evaluate(cfg, args)
-    print("\n4/4 Adaptation"); return cmd_adapt(cfg, args)
+    print("\n3/5 Évaluation"); cmd_evaluate(cfg, args)
+    print("\n4/5 Adaptation (attaques connues)"); args.scenario = "connues"; cmd_adapt(cfg, args)
+    print("\n5/5 Adaptation (nouvelles attaques jamais vues)"); args.scenario = "nouvelles"
+    return cmd_adapt(cfg, args)
 
 
 def cmd_add_analyst(cfg, args) -> int:
@@ -205,7 +214,9 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("simulate"); p.add_argument("--attacks", type=int, default=8, help="scénarios par type")
     sub.add_parser("train")
     p = sub.add_parser("evaluate"); p.add_argument("--dataset", default="test_day.jsonl")
-    sub.add_parser("adapt")
+    p = sub.add_parser("adapt", help="boucle d'adaptation avec promotion conditionnelle")
+    p.add_argument("--scenario", choices=["connues", "nouvelles"], default="connues",
+                   help="attaques connues (défaut) ou nouvelles variantes jamais vues (mesure P4)")
     p = sub.add_parser("run"); p.add_argument("--dataset", default="live_stream.jsonl")
     p.add_argument("--no-llm", action="store_true", help="utiliser seulement les modèles de phrases")
     sub.add_parser("verify-audit")
