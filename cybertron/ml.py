@@ -38,7 +38,8 @@ from sklearn.svm import OneClassSVM
 from .features import ML_FEATURES
 from .signatures import Detection
 
-ATTACK_BY_SOURCE = {"auth": "brute_force", "privilege": "privilege_abuse", "network": "abnormal_traffic"}
+ATTACK_BY_SOURCE = {"auth": "brute_force", "privilege": "privilege_abuse", "network": "abnormal_traffic",
+                    "http": "web_anomaly"}     # attaque web inconnue : scan de répertoires, LFI, charge atypique
 ALGO_LABELS = {"ocsvm": "One-Class SVM", "isolation_forest": "Isolation Forest"}
 
 
@@ -178,7 +179,7 @@ class AnomalyDetector:
 
     def add_feedback(self, source: str, vector: list[float], is_attack: bool) -> None:
         target = self.attack_examples if is_attack else self.extra_normals
-        target[source].append([float(x) for x in vector])
+        target.setdefault(source, []).append([float(x) for x in vector])
 
     def retrain(self) -> None:
         self._refit()
@@ -188,8 +189,10 @@ class AnomalyDetector:
             if not self._base.get(source):
                 continue
             base = np.asarray(self._base[source], dtype=float)
-            extra = np.asarray(self.extra_normals[source], dtype=float) if self.extra_normals[source] else None
-            attacks = np.asarray(self.attack_examples[source], dtype=float) if self.attack_examples[source] else None
+            # .get : un modèle enregistré avant l'ajout de la source http n'a pas ces listes
+            extra = np.asarray(self.extra_normals[source], dtype=float) if self.extra_normals.get(source) else None
+            attacks = np.asarray(self.attack_examples[source], dtype=float) if self.attack_examples.get(source) \
+                else None
             self.models[source] = SourceModel(source, self.algorithm, self.params).fit(base, extra, attacks)
         self.version += 1
         self.trained_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -225,6 +228,10 @@ class AnomalyDetector:
             key_vars[name] = {"value": value, "normal": _fmt(normal)}
         if source == "auth":
             key_vars["user"] = {"value": features["user"], "normal": None}
+        if source == "http":
+            key_vars["endpoint"] = {"value": features["endpoint"], "normal": None}
+            if features.get("query"):
+                key_vars["payload"] = {"value": features["query"][:160], "normal": None}
         return Detection(source="ml", attack_type=ATTACK_BY_SOURCE[source], confidence=round(confidence, 3),
                          trigger=trigger, key_vars=key_vars, score=round(float(score), 4),
                          threshold=round(model.threshold, 4))

@@ -33,7 +33,9 @@ REJECTED = "REJECTED"
 ESCALATED = "ESCALATED"
 
 SEVERITIES = ["Critique", "Élevé", "Moyen", "Faible"]
-ATTACK_TYPES = ["brute_force", "privilege_abuse", "abnormal_traffic"]
+ATTACK_TYPES = ["brute_force", "privilege_abuse", "abnormal_traffic", "sql_injection", "xss_reflected",
+                "web_anomaly"]
+AUTO, HUMAN = "automatique", "validation humaine"
 DEFAULT_FILE = Path(__file__).resolve().parent.parent / "config" / "playbooks.yaml"
 
 # Étapes connues : libellé lisible et paramètres admis (avec leurs valeurs par défaut)
@@ -50,7 +52,12 @@ STEP_TYPES: dict[str, dict] = {
 CONTAINMENT = {"quarantine", "lock_account"}          # un humain qui valide ces étapes isole une ressource
 PRIORITIES = {"P1", "P2", "P3", "auto"}
 TARGETS = {"auto", "entity", "targeted_user"}
-WHEN_KEYS = {"attack_type", "trigger", "detector", "severity", "min_confidence", "entity_type"}
+WHEN_KEYS = {"attack_type", "trigger", "detector", "severity", "min_confidence", "entity_type", "high_impact"}
+
+
+class _Blank(dict):
+    def __missing__(self, key):
+        return "?"
 
 
 class PlaybookConfigError(ValueError):
@@ -157,8 +164,9 @@ class PlaybookBook:
 
     def _check_rule(self, n: int, rule) -> dict:
         where = f"{self.source}, règle de selection n° {n}"
-        if not isinstance(rule, dict) or set(rule) - {"when", "playbook"} or "playbook" not in rule:
-            raise PlaybookConfigError(f"{where} : format attendu « when: {{…}} » et « playbook: PB-… ».")
+        if not isinstance(rule, dict) or set(rule) - {"when", "playbook", "reason"} or "playbook" not in rule:
+            raise PlaybookConfigError(f"{where} : format attendu « when: {{…}} », « playbook: PB-… » "
+                                      "et, au choix, « reason: … ».")
         if rule["playbook"] not in self.playbooks:
             raise PlaybookConfigError(f"{where} : playbook « {rule['playbook']} » introuvable "
                                       f"(définis : {', '.join(self.playbooks)}).")
@@ -174,6 +182,11 @@ class PlaybookBook:
             if key == "min_confidence":
                 out[key] = float(value)
                 continue
+            if key == "high_impact":
+                if not isinstance(value, bool):
+                    raise PlaybookConfigError(f"{where} : high_impact doit valoir true ou false.")
+                out[key] = value
+                continue
             values = [str(v) for v in _as_list(value)]
             if key == "attack_type" and set(values) - set(ATTACK_TYPES):
                 raise PlaybookConfigError(f"{where} : type d'attaque inconnu {sorted(set(values) - set(ATTACK_TYPES))}.")
@@ -183,12 +196,20 @@ class PlaybookBook:
             if key == "detector" and set(values) - {"signature", "ml"}:
                 raise PlaybookConfigError(f"{where} : détecteur inconnu (possibles : signature, ml).")
             out[key] = values
-        return {"when": out, "playbook": rule["playbook"]}
+        reason = rule.get("reason")
+        if reason is not None and not isinstance(reason, str):
+            raise PlaybookConfigError(f"{where} : « reason » doit être un texte.")
+        return {"when": out, "playbook": rule["playbook"], "reason": (reason or "").strip()}
 
     # ---------------------------------------------------------------- choix
     def select(self, attack_type: str, trigger: str = "", detector: str = "", severity: str = "",
-               confidence: float = 1.0, entity_type: str = "") -> dict:
+               confidence: float = 1.0, entity_type: str = "", high_impact: bool = False) -> dict:
         """Table de décision : la première règle qui correspond donne le playbook."""
+        return self.match(attack_type, trigger, detector, severity, confidence, entity_type, high_impact)[0]
+
+    def match(self, attack_type: str, trigger: str = "", detector: str = "", severity: str = "",
+              confidence: float = 1.0, entity_type: str = "", high_impact: bool = False) -> tuple[dict, dict]:
+        """(playbook, règle de selection retenue)."""
         triggers = set(str(trigger).split(" + ")) if trigger else set()
         facts = {"attack_type": attack_type, "detector": detector, "severity": severity, "entity_type": entity_type}
         for rule in self.rules:
@@ -196,6 +217,8 @@ class PlaybookBook:
             for key, wanted in rule["when"].items():
                 if key == "min_confidence":
                     ok = confidence >= wanted
+                elif key == "high_impact":
+                    ok = bool(high_impact) == wanted
                 elif key == "trigger":
                     ok = bool(triggers & set(wanted))
                 else:
@@ -203,8 +226,27 @@ class PlaybookBook:
                 if not ok:
                     break
             if ok:
-                return self.playbooks[rule["playbook"]]
+                return self.playbooks[rule["playbook"]], rule
         raise KeyError(f"aucun playbook pour {attack_type}")
+
+    @staticmethod
+    def decision(playbook: dict, rule: dict | None, **facts) -> tuple[str, str]:
+        """Matrice de décision graduée : (mode, raison affichée dans le tableau de bord et l'audit).
+
+        Le mode découle du playbook : « automatique » si aucune étape n'attend un humain, sinon
+        « validation humaine ». La raison vient de la règle (``reason``, champs {risk}, {confidence},
+        {entity}, {trigger}, {severity} remplacés) ; à défaut, une raison générique."""
+        mode = HUMAN if playbook.get("requires_human") else AUTO
+        text = (rule or {}).get("reason") or ""
+        if text:
+            try:
+                text = text.format_map(_Blank(facts))
+            except (ValueError, IndexError):
+                pass                       # accolade mal formée dans la raison : texte laissé tel quel
+        else:
+            text = ("une étape du playbook attend la décision signée d'un analyste" if mode == HUMAN else
+                    "aucune étape du playbook n'attend de validation humaine")
+        return mode, text
 
     def get(self, playbook_id: str) -> dict:
         return self.playbooks[playbook_id]
@@ -244,7 +286,15 @@ def select_playbook(attack_type: str, trigger: str = "", detector: str = "", sev
 
 
 def severity(attack_type: str, trigger: str, confidence: float) -> str:
+    if attack_type == "sql_injection":
+        return "Critique"          # lecture ou modification de la base de données
+    if attack_type == "xss_reflected":
+        return "Élevé"             # vol de session des utilisateurs du site
+    if attack_type == "web_anomaly":
+        return "Critique" if confidence >= 0.9 else "Élevé" if confidence >= 0.75 else "Moyen"
     if attack_type == "brute_force":
+        if trigger == "R-WEB-BF":
+            return "Élevé"
         if trigger == "R-BF-02":
             return "Critique"      # un succès après la rafale : compte peut-être compromis
         if trigger == "R-BF-01":
@@ -299,7 +349,7 @@ class PlaybookRunner:
         pb = self.book.playbooks.get(incident.get("playbook") or "")
         held = [s for s in (pb["steps"] if pb else []) if s["requires_human"]]
         done = [d for d in (self._run(s, incident, operator) for s in held) if d]
-        status = EXECUTED if any(s["action"] in CONTAINMENT for s in held) else ESCALATED
+        status = EXECUTED if any(s["action"] in CONTAINMENT | {"block_ip"} for s in held) else ESCALATED
         return status, f"validé par {operator} : " + (" + ".join(done) or "aucune action")
 
     def after_store(self, incident: dict) -> None:
@@ -370,7 +420,8 @@ class PlaybookRunner:
 
 
 ATTACK_SUMMARY = {"brute_force": "Force brute", "privilege_abuse": "Abus de privilèges",
-                  "abnormal_traffic": "Trafic anormal"}
+                  "abnormal_traffic": "Trafic anormal", "sql_injection": "Injection SQL",
+                  "xss_reflected": "XSS réfléchi", "web_anomaly": "Anomalie web (ML)"}
 
 
 def _summary(incident: dict) -> str:

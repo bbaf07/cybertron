@@ -108,4 +108,4 @@ def test_le_llm_ne_choisit_pas(cfg):
     import inspect
     from cybertron import agent as agent_mod
     src = inspect.getsource(agent_mod.CyberTronAgent._handle)
-    assert src.index("self.playbooks.select") < src.index("self.explainer.explain")
+    assert src.index("self.playbooks.match") < src.index("self.playbooks.decision") < src.index("self.explainer.explain")

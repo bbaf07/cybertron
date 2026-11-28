@@ -72,17 +72,85 @@ playbooks:
         assignee: analyste SOC
         requires_human: true
 
+  # --- Attaques web sur DVWA (SOAR gradué) ---
+  PB-WEB-BLOCK:
+    name: "Blocage immédiat de l'attaquant web"
+    description: >-
+      Menace critique et rapide, reconnue avec certitude (signature ou anomalie ML très forte) : l'IP source
+      est bloquée tout de suite, sans attendre un humain ; l'analyste voit l'alerte et peut annuler le blocage.
+    steps:
+      - action: alert
+      - action: block_ip
+      - action: report
+
+  PB-WEB-VALIDATION:
+    name: "Blocage web soumis à validation humaine"
+    description: >-
+      Certitude moyenne (anomalie ML de score modéré) : un ticket part tout de suite, le blocage de l'IP
+      n'est exécuté qu'après la décision signée d'un analyste.
+    steps:
+      - action: alert
+      - action: ticket
+        priority: auto
+        assignee: analyste SOC
+      - action: block_ip
+        requires_human: true
+
+  PB-IMPACT-VALIDATION:
+    name: "Action à fort impact : validation humaine"
+    description: >-
+      L'IP appartient à un sous-réseau sensible (decision.high_impact.networks dans settings.yaml) : la
+      bloquer pourrait couper un service ou l'administration. L'analyste est prévenu et décide.
+    steps:
+      - action: alert
+      - action: notification
+        recipient: analyste SOC
+      - action: block_ip
+        requires_human: true
+
 # Règles de correspondance, lues dans l'ordre : la première qui correspond l'emporte.
 # Critères possibles dans « when » : attack_type, trigger, detector (signature ou ml), severity,
-# min_confidence, entity_type. Une liste veut dire « l'une de ces valeurs ».
+# min_confidence, entity_type, high_impact (true/false). Une liste veut dire « l'une de ces valeurs ».
+# « reason » (facultatif) : la raison affichée dans le tableau de bord, la console et le journal d'audit,
+# avec les champs {risk} (score de risque sur 100), {confidence}, {entity}, {trigger} et {severity}.
+#
+# Matrice de décision graduée :
+#   signature certaine (SQLi, XSS, force brute) ou anomalie ML très forte  -> blocage automatique immédiat
+#   anomalie ML de score modéré, action à fort impact (compte admin, sous-réseau sensible) -> validation humaine
 selection:
+  - when: {high_impact: true, entity_type: ip}
+    playbook: PB-IMPACT-VALIDATION
+    reason: "fort impact : {entity} appartient à un sous-réseau sensible, un humain valide le blocage"
+  - when: {high_impact: true, entity_type: user}
+    playbook: PB-QUARANTINE
+    reason: "fort impact : {entity} est un compte d'administration, un humain valide la quarantaine"
+  - when: {attack_type: sql_injection}
+    playbook: PB-WEB-BLOCK
+    reason: "signature certaine d'injection SQL ({trigger}) : menace critique et rapide, blocage immédiat sans attente humaine"
+  - when: {attack_type: xss_reflected}
+    playbook: PB-WEB-BLOCK
+    reason: "signature certaine de XSS réfléchi ({trigger}) : menace rapide, blocage immédiat sans attente humaine"
+  - when: {attack_type: brute_force, trigger: R-WEB-BF}
+    playbook: PB-WEB-BLOCK
+    reason: "force brute certaine sur la page de connexion ({trigger}) : blocage immédiat avant que le mot de passe soit trouvé"
+  - when: {attack_type: web_anomaly, detector: ml, min_confidence: 0.9}
+    playbook: PB-WEB-BLOCK
+    reason: "anomalie ML à score de risque très élevé ({risk}/100, seuil critique 90) : blocage automatique"
+  - when: {attack_type: web_anomaly}
+    playbook: PB-WEB-VALIDATION
+    reason: "anomalie ML de score modéré ({risk}/100, sous le seuil critique 90) : certitude moyenne, validation humaine avant blocage"
   - when: {attack_type: brute_force, trigger: R-BF-02}
     playbook: PB-BF-COMPROMIS
+    reason: "succès de connexion juste après une série d'échecs : blocage immédiat et escalade au responsable SOC"
   - when: {attack_type: brute_force}
     playbook: PB-ALERT-BLOCK
+    reason: "force brute ({trigger}) : blocage automatique de l'IP source"
   - when: {attack_type: privilege_abuse}
     playbook: PB-QUARANTINE
+    reason: "isoler un compte a un fort impact métier : un humain valide la quarantaine"
   - when: {attack_type: abnormal_traffic, severity: Faible}
     playbook: PB-TRAFIC-SURVEILLANCE
+    reason: "trafic peu grave : surveillance, ticket soumis à l'analyste"
   - when: {attack_type: abnormal_traffic}
     playbook: PB-ESCALATE
+    reason: "trafic anormal : l'analyste décide de l'escalade"

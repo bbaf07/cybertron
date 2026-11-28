@@ -34,7 +34,8 @@ from .store import utc_now
 
 NU_GRID = [0.005, 0.01, 0.02, 0.05]
 GAMMA_GRID = [0.01, 0.02, 0.05, 0.1, 0.2, "scale"]
-SOURCES = list(ATTACK_BY_SOURCE)
+# La source http (DVWA) apprend sur les journaux réels collectés : elle n'existe pas dans les mondes simulés.
+SOURCES = [s for s in ATTACK_BY_SOURCE if s != "http"]
 
 
 def _events(sim: LabSimulator) -> list[LogEvent]:
@@ -93,7 +94,8 @@ def metrics_by_source(cfg: dict, detector, events: list[LogEvent]) -> dict[str, 
             false_inc[inc["attack_type"]] += 1
         detected.update(sid for label, sid in truth if label == inc["attack_type"])
     out = {}
-    for source, attack in ATTACK_BY_SOURCE.items():
+    for source in SOURCES:
+        attack = ATTACK_BY_SOURCE[source]
         ids = [sid for sid, label in scenarios.items() if label == attack]
         out[source] = {"recall": sum(sid in detected for sid in ids) / len(ids) if ids else None,
                        "false_incidents": false_inc[attack], "incidents": incidents[attack]}

@@ -31,7 +31,8 @@ CREATE TABLE IF NOT EXISTS incidents (
     key_vars TEXT, feature_vector TEXT, ml_source TEXT, raw_log TEXT,
     explanation TEXT, explanation_mode TEXT, latency_ms REAL, event_count INTEGER DEFAULT 1,
     decided_by TEXT, decided_at TEXT, decision TEXT, decision_comment TEXT,
-    feedback_label TEXT, ground_truth TEXT
+    feedback_label TEXT, ground_truth TEXT,
+    decision_mode TEXT, decision_reason TEXT
 );
 CREATE TABLE IF NOT EXISTS audit_log (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -97,6 +98,11 @@ class Store:
         self.conn = sqlite3.connect(db_path, check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(SCHEMA)
+        # Base créée par une version précédente : colonnes ajoutées sans perte de données
+        cols = {r[1] for r in self.conn.execute("PRAGMA table_info(incidents)")}
+        for col in ("decision_mode", "decision_reason"):
+            if col not in cols:
+                self.conn.execute(f"ALTER TABLE incidents ADD COLUMN {col} TEXT")
         self.conn.commit()
 
     # ------------------------------------------------------------- outils

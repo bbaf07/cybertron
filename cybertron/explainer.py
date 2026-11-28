@@ -23,7 +23,8 @@ import requests
 from .features import FEATURE_LABELS
 
 ATTACK_LABELS = {"brute_force": "force brute", "privilege_abuse": "abus de privilèges",
-                 "abnormal_traffic": "trafic anormal"}
+                 "abnormal_traffic": "trafic anormal", "sql_injection": "injection SQL",
+                 "xss_reflected": "XSS réfléchi", "web_anomaly": "anomalie web (attaque inconnue)"}
 
 _NUM = re.compile(r"(?<![\w.])\d+(?:[.,]\d+)?(?![\w])")
 _IP = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")

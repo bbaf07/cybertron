@@ -144,6 +144,8 @@ def cmd_listen(cfg, args) -> int:
         for inc in created:
             print(f"  {inc['incident_id']}  {inc['attack_type']:<17} {inc['severity']:<9} {inc['entity']:<16} "
                   f"{inc['trigger']:<10} {inc['playbook']} -> {inc['status']} : {inc['action_taken']}")
+            print(f"      décision {inc.get('decision_mode')} : {inc.get('decision_reason')}")
+            print(f"      explication ({inc.get('explanation_mode')}) : {inc.get('explanation')}")
 
     try:
         if args.suivre:

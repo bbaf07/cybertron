@@ -87,10 +87,12 @@ ml:
     auth: 0.005
     privilege: 0.01
     network: 0.01
+    http: 0.01             # web DVWA : appris sur la navigation normale collectée (ecouter --collecter)
   gamma:                   # One-Class SVM : largeur du noyau RBF
     auth: 0.01             # frontière très lisse : peu de valeurs distinctes en connexion
     privilege: scale
     network: scale
+    http: scale
   # Mémoire des attaques manquées signalées par l'analyste (boucle d'adaptation) : rayon d'un exemple =
   # radius_factor × distance au normal connu le plus proche, borné ; sous min_radius, l'exemple est ignoré.
   attack_memory:
@@ -107,6 +109,15 @@ ml:
 # -----------------------------------------------------------------------------
 incidents:
   cooldown_seconds: 600
+
+# -----------------------------------------------------------------------------
+# SOAR gradué : automatique ou validation humaine (règles et raisons dans config/playbooks.yaml)
+# -----------------------------------------------------------------------------
+decision:
+  # Actions à fort impact métier : elles passent toujours par un humain (critère high_impact).
+  high_impact:
+    users: [admin, administrator, root]   # comptes d'administration (quarantaine, verrouillage)
+    networks: []                          # sous-réseaux sensibles, ex. [192.168.20.0/28] (serveurs, admin)
 
 # -----------------------------------------------------------------------------
 # Module 3 : explication (LLM local + modèles de phrases de secours)

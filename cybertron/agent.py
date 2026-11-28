@@ -126,9 +126,13 @@ class CyberTronAgent:
             return None
 
         sev = severity(det.attack_type, det.trigger, det.confidence)
-        # Table de décision (config/playbooks.yaml) : règle, détecteur et gravité choisissent le playbook
-        pb = self.playbooks.select(det.attack_type, det.trigger, det.source, sev, det.confidence,
-                                   feats["entity_type"])
+        # Table de décision (config/playbooks.yaml) : règle, détecteur, gravité et impact choisissent le
+        # playbook ; la règle retenue dit pourquoi l'action est automatique ou attend un humain.
+        impact = self._high_impact(feats["entity_type"], feats["entity"])
+        pb, rule = self.playbooks.match(det.attack_type, det.trigger, det.source, sev, det.confidence,
+                                        feats["entity_type"], impact)
+        dmode, dreason = self.playbooks.decision(pb, rule, risk=round(det.confidence * 100), entity=feats["entity"],
+                                                 confidence=det.confidence, trigger=det.trigger, severity=sev)
         incident = {
             "incident_id": f"INC-{uuid.uuid4().hex[:10].upper()}",
             "detected_at": utc_now(), "updated_at": utc_now(),
@@ -139,6 +143,7 @@ class CyberTronAgent:
             "playbook": pb["id"], "action_proposed": f"{pb['name']} : {pb['action']}",
             "key_vars": det.key_vars, "feature_vector": [vec], "ml_source": event.type,
             "raw_log": event.raw, "ground_truth": truth,
+            "decision_mode": dmode, "decision_reason": dreason,
         }
         status, action = self.runner.trigger(incident)
         latency = (time.perf_counter() - t_ingest) * 1000
@@ -158,13 +163,22 @@ class CyberTronAgent:
             detection={"detector": det.source, "trigger": det.trigger, "score": det.score,
                        "threshold": det.threshold, "confidence": det.confidence, "key_vars": det.key_vars,
                        "severity": incident["severity"], "model_version": getattr(self.detector, "version", None),
+                       "decision_mode": incident["decision_mode"], "decision_reason": incident["decision_reason"],
                        "llm_input": payload, "llm_meta": {k: v for k, v in meta.items() if k != "prompt"}},
             explanation=text, explanation_mode=mode, action_proposed=incident["action_proposed"],
-            action_taken=action)
+            action_taken=action, comment=f"décision {incident['decision_mode']} : {incident['decision_reason']}")
         if status == PENDING:
             log.info("%s en attente de validation humaine : %s (%s)", pb["name"], incident["entity"],
                      incident["incident_id"])
         return incident
+
+    def _high_impact(self, entity_type: str, entity: str) -> bool:
+        """Action à fort impact métier (compte d'administration, sous-réseau sensible) : validation humaine."""
+        hi = (self.cfg.get("decision") or {}).get("high_impact") or {}
+        if entity_type == "user":
+            return str(entity).lower() in {str(u).lower() for u in hi.get("users") or []}
+        from .labnet import in_networks, parse_networks
+        return in_networks(entity, parse_networks(hi.get("networks") or [], "decision.high_impact.networks"))
 
     def _maybe_upgrade(self, incident_id: str, event: LogEvent, det: Detection) -> None:
         """Un incident ouvert par le ML est confirmé par une signature, ou devient plus grave :
@@ -200,18 +214,25 @@ class CyberTronAgent:
         vers le responsable SOC) sont exécutées. Rien ne change après une décision humaine."""
         if inc["status"] not in (AUTO_EXECUTED, PENDING) or inc.get("decided_by"):
             return
-        pb = self.playbooks.select(inc["attack_type"], inc["trigger"], inc["detector"], inc["severity"],
-                                   inc["confidence"], inc["entity_type"])
+        pb, rule = self.playbooks.match(inc["attack_type"], inc["trigger"], inc["detector"], inc["severity"],
+                                        inc["confidence"], inc["entity_type"],
+                                        self._high_impact(inc["entity_type"], inc["entity"]))
         if pb["id"] == inc["playbook"]:
             return
+        mode, reason = self.playbooks.decision(pb, rule, risk=round(inc["confidence"] * 100), entity=inc["entity"],
+                                               confidence=inc["confidence"], trigger=inc["trigger"],
+                                               severity=inc["severity"])
         old = self.playbooks.playbooks.get(inc["playbook"], {"steps": []})
         already = [s for s in old["steps"] if not s["requires_human"]]
         status, action = self.runner.trigger(inc, playbook=pb, skip=already)
         if inc["status"] == PENDING and status != PENDING:
             status = PENDING                     # une validation déjà demandée reste due
         taken = f"{inc['action_taken']} ; {action}" if action and action != "aucune action" else inc["action_taken"]
+        if status == PENDING:
+            mode = "validation humaine"
         self.store.update_incident(inc["incident_id"], playbook=pb["id"], status=status, action_taken=taken,
-                                   action_proposed=f"{pb['name']} : {pb['action']}")
+                                   action_proposed=f"{pb['name']} : {pb['action']}", decision_mode=mode,
+                                   decision_reason=reason)
         self.store.append_audit("playbook_update", inc["incident_id"], raw_log=event.raw,
                                 action_proposed=f"{pb['name']} : {pb['action']}", action_taken=action,
                                 comment=f"playbook {inc['playbook']} -> {pb['id']} (règle {inc['trigger']}, "
@@ -258,7 +279,7 @@ class CyberTronAgent:
     def report_missed_attack(self, raw_lines: list[str], analyst: str, comment: str = "") -> int:
         """Faux négatif : l'analyste fournit les journaux d'une attaque non détectée."""
         engine = FeatureEngine(self.features.business_start, self.features.business_end,
-                               self.features.internal_networks)
+                               self.features.internal_networks, self.features.login_paths)
         events = list(parse_lines(raw_lines))
         for e in events:
             f = engine.compute(e)

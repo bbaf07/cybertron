@@ -12,7 +12,8 @@ from .playbooks import PENDING
 from .store import Store
 
 ATTACK_FR = {"brute_force": "Force brute", "privilege_abuse": "Abus de privilèges",
-             "abnormal_traffic": "Trafic anormal"}
+             "abnormal_traffic": "Trafic anormal", "sql_injection": "Injection SQL", "xss_reflected": "XSS réfléchi",
+             "web_anomaly": "Anomalie web (ML)"}
 
 
 def export_audit(records: list[dict], fmt: str) -> str:
@@ -44,6 +45,7 @@ def incident_report(store: Store, incident_id: str) -> str:
         f"| Confiance | {inc['confidence']:.2f} |",
         f"| Détecteur | {inc['detector']} ({inc['trigger']}) |",
         f"| Playbook | {inc['playbook']} |",
+        f"| Décision | {inc.get('decision_mode') or '?'} : {inc.get('decision_reason') or '?'} |",
         f"| Statut | {inc['status']} |",
         f"| Événements regroupés | {inc['event_count']} |",
         f"| Temps de réponse | {inc['latency_ms']} ms |", "",

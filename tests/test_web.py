@@ -147,3 +147,158 @@ def test_variables_http_scan_et_lfi():
     assert scan["not_found_60s"] == 8 and scan["distinct_paths_60s"] == 8 and scan["error_ratio_60s"] == 1.0
     lfi = web_features([apache("/dvwa/vulnerabilities/fi/?page=..%2F..%2F..%2F..%2Fetc%2Fpasswd")])[0]
     assert lfi["traversal_depth"] == 4 and lfi["endpoint"] == "/dvwa/vulnerabilities/fi/"
+
+
+# --------------------------------------------------------------------------- matrice de décision graduée
+from types import SimpleNamespace  # noqa: E402
+
+from cybertron.agent import CyberTronAgent  # noqa: E402
+from cybertron.config import load_config  # noqa: E402
+from cybertron.playbooks import AUTO_EXECUTED, EXECUTED, PENDING, PlaybookBook, severity  # noqa: E402
+from cybertron.store import Store  # noqa: E402
+
+
+@pytest.mark.parametrize("attack,trigger,detector,conf,impact,etype,pb,mode", [
+    ("sql_injection", "R-WEB-SQLI", "signature", 0.97, False, "ip", "PB-WEB-BLOCK", "automatique"),
+    ("xss_reflected", "R-WEB-XSS", "signature", 0.95, False, "ip", "PB-WEB-BLOCK", "automatique"),
+    ("brute_force", "R-WEB-BF", "signature", 0.92, False, "ip", "PB-WEB-BLOCK", "automatique"),
+    ("web_anomaly", "One-Class SVM", "ml", 0.95, False, "ip", "PB-WEB-BLOCK", "automatique"),
+    ("web_anomaly", "One-Class SVM", "ml", 0.72, False, "ip", "PB-WEB-VALIDATION", "validation humaine"),
+    ("sql_injection", "R-WEB-SQLI", "signature", 0.97, True, "ip", "PB-IMPACT-VALIDATION", "validation humaine"),
+    ("privilege_abuse", "R-PA-02", "signature", 0.95, True, "user", "PB-QUARANTINE", "validation humaine"),
+])
+def test_matrice_de_decision(attack, trigger, detector, conf, impact, etype, pb, mode):
+    book = PlaybookBook.load()
+    chosen, rule = book.match(attack, trigger, detector, severity(attack, trigger, conf), conf, etype, impact)
+    got_mode, reason = book.decision(chosen, rule, risk=round(conf * 100), entity="192.168.20.10",
+                                     confidence=conf, trigger=trigger, severity="?")
+    assert chosen["id"] == pb and got_mode == mode and reason and "{" not in reason
+    if attack == "web_anomaly":
+        assert f"{round(conf * 100)}/100" in reason
+
+
+def test_raison_par_defaut_et_gabarit_casse():
+    pb = {"requires_human": False}
+    assert PlaybookBook.decision(pb, None)[1].startswith("aucune étape")
+    assert PlaybookBook.decision({"requires_human": True}, {"reason": "score {risk"})[1] == "score {risk"
+    assert PlaybookBook.decision(pb, {"reason": "champ {inconnu}"})[1] == "champ ?"
+
+
+def test_regle_high_impact_invalide_refusee():
+    from cybertron.playbooks import PlaybookConfigError
+    data = {"playbooks": {"P": {"steps": ["alert"]}},
+            "selection": [{"when": {"high_impact": "oui"}, "playbook": "P"}]}
+    with pytest.raises(PlaybookConfigError, match="high_impact"):
+        PlaybookBook(data)
+
+
+def events_from_fixture():
+    recs = [r for ln in (FIX / "dvwa_distant.log").read_text(encoding="utf-8").splitlines()
+            for r in (syslog_records(ln, tz=UTC) or [])]
+    return sorted((parse_record(r) for r in recs), key=lambda e: e.ts)
+
+
+def make_agent(c, run=None):
+    agent = CyberTronAgent(c, store=Store(c["paths"]["database"], c["paths"]["audit_jsonl"]), detector=None,
+                           explain=False)
+    if run is not None:
+        agent.responder._run, agent.responder._which = run, (lambda name: None)
+    return agent
+
+
+def test_trois_attaques_dvwa_bloquees_automatiquement_en_simulation(cfg):
+    agent = make_agent(cfg)
+    created = agent.process_stream(events_from_fixture())
+    by_type = {i["attack_type"]: i for i in created}
+    assert set(by_type) == {"sql_injection", "xss_reflected", "brute_force"}
+    for inc in created:
+        assert inc["entity"] == ATT and inc["status"] == AUTO_EXECUTED and inc["playbook"] == "PB-WEB-BLOCK"
+        assert inc["decision_mode"] == "automatique" and "immédiat" in inc["decision_reason"]
+    assert "bloquée (simulation)" in by_type["sql_injection"]["action_taken"]
+    assert by_type["sql_injection"]["severity"] == "Critique"
+    assert [b["ip"] for b in agent.store.blocked_ips()] == [ATT]          # l'administrateur n'est jamais bloqué
+    det = agent.store.audit_records("detection")
+    assert len(det) == 3 and all(r["detection_metadata"]["decision_mode"] == "automatique" for r in det)
+    assert all("décision automatique" in r["comment"] for r in det)
+    assert agent.store.verify_audit()["ok"]
+    stored = agent.store.get_incident(by_type["sql_injection"]["incident_id"])
+    assert stored["decision_reason"] == by_type["sql_injection"]["decision_reason"]
+
+
+def test_sous_reseau_sensible_validation_humaine_puis_blocage(tmp_path):
+    c = load_config(overrides={
+        "paths": {"data_dir": str(tmp_path), "database": str(tmp_path / "t.db"),
+                  "audit_jsonl": str(tmp_path / "a.jsonl"), "models_dir": str(tmp_path / "m")},
+        "llm": {"enabled": False}, "decision": {"high_impact": {"networks": ["192.168.20.0/28"]}}})
+    agent = make_agent(c)
+    inc = agent.process_stream(events_from_fixture())[0]
+    assert inc["status"] == PENDING and inc["playbook"] == "PB-IMPACT-VALIDATION"
+    assert inc["decision_mode"] == "validation humaine" and "sous-réseau sensible" in inc["decision_reason"]
+    assert agent.store.blocked_ips() == []                                # rien n'est bloqué avant la décision
+    done = agent.human_decision(inc["incident_id"], "approve", "momo", "attaque confirmée")
+    assert done["status"] == EXECUTED and [b["ip"] for b in agent.store.blocked_ips()] == [ATT]
+
+
+def test_ancienne_base_migree(tmp_path):
+    import sqlite3
+    db = tmp_path / "ancienne.db"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE incidents (incident_id TEXT PRIMARY KEY, detected_at TEXT NOT NULL, "
+                "updated_at TEXT NOT NULL, attack_type TEXT NOT NULL, entity TEXT NOT NULL, status TEXT NOT NULL)")
+    con.commit()
+    con.close()
+    store = Store(str(db))
+    cols = {r[1] for r in store.conn.execute("PRAGMA table_info(incidents)")}
+    assert {"decision_mode", "decision_reason"} <= cols
+
+
+# --------------------------------------------------------------------------- playbook réel vers VM3 (commandes simulées)
+class FakeRun:
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, argv, **kw):
+        self.calls.append(argv)
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+
+def vm3_cfg(tmp_path, dry_run=False):
+    return load_config(overrides={
+        "paths": {"data_dir": str(tmp_path), "database": str(tmp_path / "t.db"),
+                  "audit_jsonl": str(tmp_path / "a.jsonl"), "models_dir": str(tmp_path / "m")},
+        "llm": {"enabled": False},
+        "lab": {"networks": ["192.168.20.0/24"]},
+        "response": {"mode": "real", "dry_run": dry_run, "firewall": "nftables",
+                     "target": {"host": "192.168.20.2", "user": "cybertron", "key_path": "/home/cybertron/.ssh/vm3"},
+                     "whitelist": {"ips": ["192.168.20.1", ADMIN], "users": ["root"]}}})
+
+
+def test_blocage_reel_sur_vm3_par_ssh(tmp_path):
+    run = FakeRun()
+    agent = make_agent(vm3_cfg(tmp_path), run)
+    created = agent.process_stream(events_from_fixture())
+    assert len(run.calls) == 1                                            # ensuite : IP déjà bloquée
+    argv = run.calls[0]
+    assert argv[:3] == ["ssh", "-i", "/home/cybertron/.ssh/vm3"] and "cybertron@192.168.20.2" in argv
+    assert "nft add element inet cybertron bloques4" in argv[-1] and ATT in argv[-1]
+    assert "(réel, nftables)" in created[0]["action_taken"]
+    act = agent.store.real_actions()[0]
+    assert act["status"] == "executed" and act["target"] == ATT and act["host"] == "192.168.20.2"
+    agent.rollback_action(act["action_id"], "momo")                      # annulation : déblocage tracé
+    assert "nft delete element" in run.calls[-1][-1]
+
+
+def test_ip_admin_en_liste_blanche_jamais_bloquee(tmp_path):
+    run = FakeRun()
+    agent = make_agent(vm3_cfg(tmp_path), run)
+    line = distant("/dvwa/vulnerabilities/sqli/?id=1%27+or+1%3D1--+-", ip=ADMIN)
+    inc = agent.process_stream([parse_record(syslog_records(line, tz=UTC)[0])])[0]
+    assert inc["attack_type"] == "sql_injection" and run.calls == []
+    assert "action refusée" in inc["action_taken"] and "liste blanche" in inc["action_taken"]
+
+
+def test_essai_a_blanc_aucune_commande(tmp_path):
+    run = FakeRun()
+    agent = make_agent(vm3_cfg(tmp_path, dry_run=True), run)
+    created = agent.process_stream(events_from_fixture())
+    assert run.calls == [] and "essai à blanc" in created[0]["action_taken"]
