@@ -2,7 +2,7 @@
 
 [![Tests](https://github.com/bbaf07/cybertron/actions/workflows/tests.yml/badge.svg)](https://github.com/bbaf07/cybertron/actions/workflows/tests.yml)
 
-Logiciel de cybersécurité **de laboratoire** piloté par un agent IA. ECE Paris, Master 1, groupe G2.4.
+Logiciel de cybersécurité **de laboratoire** piloté par un agent IA. ECE Paris, Master 1, groupe G4.
 
 L'agent détecte les attaques (signatures + machine learning), choisit le playbook de réponse dans une table
 fixe, explique sa décision en français (LLM local Ollama ou modèles de phrases de secours) et s'améliore
@@ -104,13 +104,13 @@ dossier du projet (sous Windows, précédez `python` de `.venv\Scripts\`).
    connexions). **Vérifier l'intégrité** recalcule la chaîne de hash : la moindre modification est
    détectée. Le journal s'exporte en JSON ou CSV.
 
-## Équipe (groupe G2.4, ECE Paris, M1)
+## Équipe (groupe G4, ECE Paris, M1)
 
 * Boyekon Bafalak Alane Bryan
 * Djuidje Martine Anouchka
 * Kumela Nya Océane
 * Momo Fouejio Epiphan
-* Ngongang Fournier
+* Ngongang Noudji Fournier
 * Tchapmo Kamini Guy Junior
 * Wabo Mba Miguel
 * Zegou Megnizon Loe

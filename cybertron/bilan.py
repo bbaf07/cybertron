@@ -167,7 +167,7 @@ def markdown(r: dict) -> str:
     known, novel, bench, sig, rob = r["known"], r["novel"], r["bench"], r["signatures"], r["robustness"]
     target = known["targets"].get("target_adaptation_gain_points", 10)
     lines = ["# CyberTron (P2027-4) - Rapport avant / après réentraînement (F17)", "",
-             f"Groupe G2.4, ECE Paris, M1. Généré le {r['generated_at'][:19].replace('T', ' ')} UTC par "
+             f"Groupe G4, ECE Paris, M1. Généré le {r['generated_at'][:19].replace('T', ' ')} UTC par "
              "`python -m cybertron bilan`. Données 100 % simulées par l'équipe : ces chiffres valent pour ce laboratoire.", "",
              "## En bref", "",
              f"- **Attaques connues** : le rappel est déjà de {_pct(known['before']['recall'])} ; l'adaptation retire les "

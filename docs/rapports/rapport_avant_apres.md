@@ -1,6 +1,6 @@
 # CyberTron (P2027-4) - Rapport avant / après réentraînement (F17)
 
-Groupe G2.4, ECE Paris, M1. Généré le 2026-11-15 18:41:37 UTC par `python -m cybertron bilan`. Données 100 % simulées par l'équipe : ces chiffres valent pour ce laboratoire.
+Groupe G4, ECE Paris, M1. Généré le 2026-11-15 18:41:37 UTC par `python -m cybertron bilan`. Données 100 % simulées par l'équipe : ces chiffres valent pour ce laboratoire.
 
 ## En bref
 

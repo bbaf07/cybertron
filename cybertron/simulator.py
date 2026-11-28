@@ -298,7 +298,7 @@ def generate_datasets(data_dir: str | Path, train_days: int = 10, attacks_per_ty
     counts["train_normal.jsonl"] = sim.write(data_dir / "train_normal.jsonl")
 
     days = [("feedback_day.jsonl", 2, 3, False), ("test_day.jsonl", 3, 4, False), ("live_stream.jsonl", 4, 7, False),
-            # Ajouts G2.4 (graines distinctes : les journées ci-dessus sont inchangées)
+            # Ajouts G4 (graines distinctes : les journées ci-dessus sont inchangées)
             ("validation_day.jsonl", 5, 2, False),
             ("novel_feedback_day.jsonl", 6, 8, True), ("novel_validation_day.jsonl", 7, 9, True),
             ("novel_test_day.jsonl", 8, 10, True)]
