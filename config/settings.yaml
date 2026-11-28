@@ -63,6 +63,17 @@ signatures:
   R-TR-02:            # Balayage de ports : beaucoup de ports de destination distincts en 60 s
     enabled: true
     distinct_dst_ports_60s: 20       # activité normale du labo : 3 ports au plus
+  # --- Attaques web sur DVWA (journal d'accès Apache reçu par rsyslog) ---
+  # Les motifs ne portent que sur les valeurs des paramètres, décodées deux fois. On peut les remplacer
+  # par une liste « patterns » (expressions régulières, insensibles à la casse).
+  R-WEB-SQLI:         # Injection SQL : tautologie, UNION SELECT, commentaire après apostrophe, SLEEP(…)
+    enabled: true
+  R-WEB-XSS:          # XSS réfléchi : <script>, gestionnaire on…=, javascript:, document.cookie
+    enabled: true
+  R-WEB-BF:           # Force brute sur la page de connexion (formulaire POST ou paramètre password=)
+    enabled: true
+    attempts_60s: 10                 # navigation normale : 1 ou 2 connexions par minute
+    login_paths: [/login.php, /vulnerabilities/brute/]
 
 # -----------------------------------------------------------------------------
 # Module 2 : détection d'anomalies (appris uniquement sur le comportement normal)
@@ -139,8 +150,13 @@ connector:
       enabled: true
     distant:
       type: syslog                       # journaux de la machine protégée reçus par rsyslog
-      path: /var/log/cybertron/distant.log
+      path: /var/log/cybertron/distant.log   # sshd, sudo, su et journal d'accès Apache de DVWA (imfile)
       enabled: false
+    # Journal d'accès Apache lu directement (CyberTron installé sur la machine DVWA, sans rsyslog) :
+    # dvwa_access:
+    #   type: apache_access
+    #   path: /var/log/apache2/access.log
+    #   enabled: true
     zeek:
       type: zeek_conn
       path: /opt/zeek/logs/current/conn.log

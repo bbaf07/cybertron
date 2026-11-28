@@ -23,8 +23,11 @@ SCHEMAS: dict[str, dict[str, tuple[type, ...]]] = {
                   "granted": (bool,)},
     "network": {"timestamp": (str,), "src_ip": (str,), "dst_ip": (str,), "dst_port": (int,),
                 "bytes_out": (int,), "requests": (int,)},
+    # Requête web (journal d'accès Apache de DVWA, reçu par rsyslog) : path contient aussi les paramètres
+    "http": {"timestamp": (str,), "src_ip": (str,), "method": (str,), "path": (str,), "status": (int,)},
 }
-OPTIONAL_DEFAULTS = {"network": {"bytes_in": 0, "protocol": "tcp"}}
+OPTIONAL_DEFAULTS = {"network": {"bytes_in": 0, "protocol": "tcp"},
+                     "http": {"bytes": 0, "user_agent": "", "vhost": ""}}
 
 STATUS_MAP = {"success": "success", "succes": "success", "succès": "success", "ok": "success",
               "failure": "failure", "fail": "failure", "failed": "failure", "échec": "failure", "echec": "failure"}
@@ -122,6 +125,13 @@ def parse_record(record: dict[str, Any]) -> LogEvent:
             raise ParseError("niveau de privilège inconnu")
         fields["required_level"] = level
         fields["command"] = fields["command"].strip()
+    elif kind == "http":
+        fields["src_ip"] = _check_ip(fields["src_ip"], "src_ip")
+        fields["method"] = fields["method"].strip().upper()
+        if not 100 <= fields["status"] <= 599:
+            raise ParseError("code HTTP hors plage")
+        if not isinstance(fields["bytes"], int) or isinstance(fields["bytes"], bool) or fields["bytes"] < 0:
+            fields["bytes"] = 0
     else:
         fields["src_ip"] = _check_ip(fields["src_ip"], "src_ip")
         fields["dst_ip"] = _check_ip(fields["dst_ip"], "dst_ip")

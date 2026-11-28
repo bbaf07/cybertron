@@ -13,12 +13,39 @@ garde la détection de ce qu'aucune règle ne décrit.
 | R-PA-03 | abus de privilèges | au moins N commandes à privilèges refusées en 1 h                   |
 | R-TR-01 | trafic anormal     | volume sortant vers l'extérieur ≥ seuil en 1 min                    |
 | R-TR-02 | trafic anormal     | au moins N ports de destination distincts en 60 s (balayage)        |
+| R-WEB-SQLI | injection SQL   | syntaxe SQL complète dans un paramètre décodé (tautologie, UNION…)  |
+| R-WEB-XSS  | XSS réfléchi    | balise ou gestionnaire d'événement HTML dans un paramètre décodé    |
+| R-WEB-BF   | force brute web | au moins N tentatives sur la page de connexion en 60 s, même IP     |
+
+Faux positifs web : les motifs ne portent que sur les paramètres (pas sur le chemin) et exigent une
+structure complète. Une apostrophe seule (« O'Brien »), le mot « select » ou un « < » isolé ne suffisent pas.
 """
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+
+# Motifs par défaut (remplaçables par « patterns » dans settings.yaml), appliqués en minuscules
+SQLI_PATTERNS = [
+    r"'\s*(or|and|\|\||&&)\s+'?[\w]*'?\s*(=|<|>|like\b)\s*'?\w",   # ' or 1=1, ' or 'a'='a
+    r"\b(or|and)\s+\d+\s*=\s*\d+",                                  # 1 or 1=1
+    r"\bunion\b(\s+all|\s+distinct)?\s+select\b",
+    r"\bselect\b[\s\w*,@().`]+\bfrom\b\s*[\w.`(]",
+    r"'\s*(--|#|/\*)",                                              # admin'--
+    r"'\s*;\s*(drop|delete|insert|update|select|shutdown)\b",
+    r"\b(sleep|benchmark|pg_sleep|extractvalue|updatexml)\s*\(",
+    r"\bwaitfor\s+delay\b",
+    r"\binformation_schema\b|@@version|\bload_file\s*\(|\binto\s+(out|dump)file\b",
+]
+XSS_PATTERNS = [
+    r"<\s*/?\s*script\b",
+    r"<[^>]*\bon[a-z]{3,20}\s*=",                                   # <img src=x onerror=…>, <svg onload=…>
+    r"<\s*(iframe|object|embed|svg|img|body|details|video|audio|marquee)\b[^>]*>",
+    r"\bjavascript\s*:",
+    r"\bdocument\s*\.\s*(cookie|location|domain)\b",
+]
+DEFAULT_LOGIN_ATTEMPTS = 10
 
 
 @dataclass
@@ -49,6 +76,11 @@ class SignatureEngine:
         self.tr02 = rules.get("R-TR-02", {})
         self.pa02_patterns = [re.compile(p, re.IGNORECASE) for p in self.pa02.get("patterns", [])]
         self.pa01_allowed = {str(u).lower() for u in self.pa01.get("authorized_off_hours_accounts", [])}
+        self.sqli = rules.get("R-WEB-SQLI", {"enabled": True})
+        self.xss = rules.get("R-WEB-XSS", {"enabled": True})
+        self.wbf = rules.get("R-WEB-BF", {"enabled": True})
+        self.sqli_patterns = [re.compile(p, re.IGNORECASE) for p in self.sqli.get("patterns") or SQLI_PATTERNS]
+        self.xss_patterns = [re.compile(p, re.IGNORECASE) for p in self.xss.get("patterns") or XSS_PATTERNS]
 
     @staticmethod
     def _on(rule: dict) -> bool:
@@ -61,7 +93,47 @@ class SignatureEngine:
             return self._privilege(features)
         if kind == "network":
             return self._network(features)
+        if kind == "http":
+            return self._web(features)
         return []
+
+    # -------------------------------------------------------------------- web
+    @staticmethod
+    def _values(query: str) -> list[str]:
+        """Valeurs des paramètres (le nom du paramètre n'est jamais une charge utile)."""
+        out = []
+        for part in re.split(r"[&;]", query or ""):
+            name, sep, value = part.partition("=")
+            out.append(value if sep else name)
+        return [v for v in out if v]
+
+    def _web(self, f: dict) -> list[Detection]:
+        found: list[Detection] = []
+        values = self._values(f.get("query", ""))
+        endpoint = f.get("endpoint", "")
+        for rule, attack, patterns, conf in (("R-WEB-SQLI", "sql_injection", self.sqli_patterns, 0.97),
+                                             ("R-WEB-XSS", "xss_reflected", self.xss_patterns, 0.95)):
+            if not self._on(self.sqli if rule == "R-WEB-SQLI" else self.xss):
+                continue
+            hit = next(((v, p) for v in values for p in patterns if p.search(v)), None)
+            if hit:
+                found.append(Detection(
+                    source="signature", attack_type=attack, trigger=rule, confidence=conf,
+                    key_vars={"endpoint": {"value": endpoint, "normal": None},
+                              "payload": {"value": hit[0][:160], "normal": None},
+                              "special_chars": {"value": f["special_chars"], "normal": None}}))
+        limit = int(self.wbf.get("attempts_60s", DEFAULT_LOGIN_ATTEMPTS))
+        n = f.get("login_attempts_60s", 0)
+        if self._on(self.wbf) and n >= limit and n and f.get("endpoint") is not None:
+            user = re.search(r"(?:^|&)(?:username|user|login)=([^&]*)", f.get("query", ""), re.IGNORECASE)
+            kv = {"login_attempts_60s": {"value": n, "normal": f"< {limit}"},
+                  "endpoint": {"value": endpoint, "normal": None}}
+            if user and user.group(1):
+                kv["user"] = {"value": user.group(1)[:64], "normal": None}
+            found.append(Detection(source="signature", attack_type="brute_force", trigger="R-WEB-BF",
+                                   confidence=min(0.99, 0.9 + 0.01 * (n - limit)), key_vars=kv))
+        found.sort(key=lambda d: -d.confidence)
+        return found
 
     # ------------------------------------------------------------- connexions
     def _auth(self, features: dict) -> list[Detection]:

@@ -15,7 +15,10 @@ Formats reconnus :
 * sudo : commande accordée (``TTY=… ; USER=… ; COMMAND=…``) ou refusée (``user NOT in sudoers``,
   ``incorrect password attempts``, ``command not allowed``) ;
 * su : ``(to root) alice on pts/0`` (accordé), ``FAILED SU (to root) alice on pts/0`` (refusé) ;
-* Zeek ``conn.log`` en TSV (en-têtes ``#separator`` et ``#fields``) ou en JSON (une connexion par ligne).
+* Zeek ``conn.log`` en TSV (en-têtes ``#separator`` et ``#fields``) ou en JSON (une connexion par ligne) ;
+* journal d'accès Apache (common, combined, vhost_combined) : brut (source ``apache_access``) ou relayé par
+  rsyslog dans ``distant.log`` (source ``syslog``, quel que soit le tag) ; il devient un événement ``http``
+  (DVWA : injection SQL, XSS, force brute sur la page de connexion, scans).
 
 Les lignes sans rapport (cron, systemd, sessions PAM…) sont ignorées et comptées ; une ligne qui
 ressemble à un format connu mais reste illisible est rejetée et comptée, sans arrêter le flux.
@@ -39,7 +42,13 @@ from typing import Iterator
 from .parser import LogEvent, ParseError, ParseStats, parse_record
 from .store import utc_now
 
-KINDS = ("auth_log", "zeek_conn", "syslog")
+KINDS = ("auth_log", "zeek_conn", "syslog", "apache_access")
+
+# Journal d'accès Apache (formats common, combined et vhost_combined) : DVWA sur la machine protégée.
+RE_APACHE = re.compile(r'^(?:(?P<vhost>\S+:\d+)\s+)?(?P<ip>[0-9a-fA-F:.]+)\s+\S+\s+\S+\s+\[(?P<ts>[^\]]+)\]\s+'
+                       r'"(?P<method>[A-Z]{3,10})\s+(?P<path>\S+)(?:\s+HTTP/[\d.]+)?"\s+(?P<status>\d{3})\s+'
+                       r'(?P<bytes>\d+|-)(?:\s+"(?P<ref>[^"]*)"\s+"(?P<ua>[^"]*)")?')
+RE_APACHE_TS = re.compile(r"^(?P<d>\d{2})/(?P<mon>[A-Z][a-z]{2})/(?P<y>\d{4}):(?P<t>\d{2}:\d{2}:\d{2})\s*(?P<z>[+-]\d{4})?$")
 MONTHS = {m: i for i, m in enumerate(("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct",
                                       "Nov", "Dec"), start=1)}
 
@@ -124,6 +133,38 @@ def _sudo(user: str, rest: str) -> dict | None:
             "reason": "" if granted else parts[0]}
 
 
+def apache_record(msg: str, tz=None) -> dict | None:
+    """Traduit une ligne du journal d'accès Apache en événement ``http`` (None si ce n'en est pas une)."""
+    m = RE_APACHE.match(msg.strip())
+    if not m:
+        return None
+    t = RE_APACHE_TS.match(m["ts"])
+    if not t or t["mon"] not in MONTHS:
+        raise ParseError("horodatage Apache illisible")
+    hh, mi, ss = (int(x) for x in t["t"].split(":"))
+    if t["z"]:
+        sign = 1 if t["z"][0] == "+" else -1
+        zone = timezone(sign * timedelta(hours=int(t["z"][1:3]), minutes=int(t["z"][3:])))
+    else:
+        zone = tz or _local_tz(None)
+    ts = datetime(int(t["y"]), MONTHS[t["mon"]], int(t["d"]), hh, mi, ss, tzinfo=zone)
+    return {"type": "http", "timestamp": _iso(ts), "src_ip": m["ip"], "method": m["method"], "path": m["path"],
+            "status": int(m["status"]), "bytes": 0 if m["bytes"] == "-" else int(m["bytes"]),
+            "user_agent": m["ua"] or "", "vhost": (m["vhost"] or "").rsplit(":", 1)[0],
+            "origin": "réel", "program": "apache"}
+
+
+def apache_records(line: str, tz=None) -> list[dict] | None:
+    """Ligne brute d'un ``access.log`` (source de type ``apache_access``)."""
+    text = line.rstrip("\r\n")
+    if not text.strip():
+        return None
+    rec = apache_record(text, tz)
+    if rec is None:
+        raise ParseError("ligne Apache illisible")
+    return [rec]
+
+
 def syslog_records(line: str, tz=None, year: int | None = None, now: datetime | None = None) -> list[dict] | None:
     """Traduit une ligne syslog en enregistrements du pipeline.
 
@@ -141,6 +182,9 @@ def syslog_records(line: str, tz=None, year: int | None = None, now: datetime | 
     if m:
         repeat, msg = min(int(m["n"]), 1000), m["msg"]
     base = {"timestamp": _iso(ts), "host": host, "origin": "réel", "program": prog}
+    web = apache_record(msg, tz)       # journal Apache relayé par rsyslog (imfile), quel que soit le tag
+    if web is not None:
+        return [{**web, "host": host, "syslog_tag": prog}]
     rec = None
     if prog in ("sshd", "sshd-session"):
         f = RE_SSH_FAIL.match(msg)
@@ -259,7 +303,12 @@ class Source:
     def translate(self, line: str) -> list[dict]:
         self.status.lines += 1
         try:
-            recs = zeek_records(line, self.zeek) if self.kind == "zeek_conn" else syslog_records(line, self.tz, self.year)
+            if self.kind == "zeek_conn":
+                recs = zeek_records(line, self.zeek)
+            elif self.kind == "apache_access":
+                recs = apache_records(line, self.tz)
+            else:
+                recs = syslog_records(line, self.tz, self.year)
         except ParseError as exc:
             self.status.rejected += 1
             self.status.last_error = str(exc)

@@ -30,6 +30,10 @@ ML_FEATURES: dict[str, list[str]] = {
     "auth": ["failed_logins_60s", "distinct_users_5min"],
     "privilege": ["priv_cmds_per_hour", "off_hours_privilege", "denied_ratio", "required_level"],
     "network": ["log_bytes_out_per_min", "requests_per_min", "distinct_dst_ports_60s", "dst_is_external"],
+    # Web (DVWA) : appris sur la navigation normale ; un scan de répertoires (404, chemins distincts) ou une
+    # inclusion de fichier (../, caractères spéciaux) s'en écarte fortement.
+    "http": ["http_requests_60s", "distinct_paths_60s", "not_found_60s", "error_ratio_60s", "query_length",
+             "special_chars", "traversal_depth"],
 }
 
 # Libellés lisibles pour le tableau de bord et les explications
@@ -50,7 +54,33 @@ FEATURE_LABELS = {
     "requests_per_min": "requêtes en 1 min",
     "distinct_dst_ports_60s": "ports de destination différents en 60 s",
     "dst_is_external": "destination externe",
+    "http_requests_60s": "requêtes web en 60 s",
+    "distinct_paths_60s": "pages différentes demandées en 60 s",
+    "not_found_60s": "pages introuvables (404) en 60 s",
+    "error_ratio_60s": "part de réponses en erreur en 60 s",
+    "query_length": "longueur des paramètres de la requête",
+    "special_chars": "caractères spéciaux dans la requête",
+    "traversal_depth": "remontées de répertoire (../)",
+    "login_attempts_60s": "tentatives de connexion en 60 s",
+    "endpoint": "page visée",
+    "payload": "paramètre suspect",
 }
+
+# Pages de connexion de DVWA (formulaire principal et module « Brute Force ») ; réglable dans settings.yaml
+DEFAULT_LOGIN_PATHS = ["/login.php", "/vulnerabilities/brute/"]
+SPECIAL = set("'\"<>;(){}`|$\\")
+
+
+def decode_url(text: str) -> str:
+    """Décodage URL appliqué deux fois (charges utiles doublement encodées : %2527 -> %27 -> ')."""
+    from urllib.parse import unquote_plus
+    return unquote_plus(unquote_plus(text or ""))
+
+
+def split_path(path: str) -> tuple[str, str]:
+    """(chemin décodé sans paramètres, paramètres décodés)."""
+    raw_path, _, query = (path or "").partition("?")
+    return decode_url(raw_path), decode_url(query)
 
 
 def _prune(window: deque, now: float, span: float) -> None:
@@ -78,7 +108,8 @@ def engine_from_config(cfg: dict) -> "FeatureEngine":
     bh = (cfg or {}).get("business_hours", {})
     internal = ((cfg or {}).get("lab") or {}).get("internal_networks")
     nets = [ipaddress.ip_network(n, strict=False) for n in internal] if internal else None
-    return FeatureEngine(bh.get("start", 7), bh.get("end", 19), nets)
+    login = (((cfg or {}).get("signatures") or {}).get("R-WEB-BF") or {}).get("login_paths")
+    return FeatureEngine(bh.get("start", 7), bh.get("end", 19), nets, login)
 
 
 class FeatureEngine:
@@ -88,10 +119,12 @@ class FeatureEngine:
     entièrement privé, on y met le seul sous-réseau des machines protégées, pour que la machine de
     l'attaquant compte comme une destination externe (exfiltration, R-TR-01)."""
 
-    def __init__(self, business_start: int = 7, business_end: int = 19, internal_networks=None):
+    def __init__(self, business_start: int = 7, business_end: int = 19, internal_networks=None, login_paths=None):
         self.business_start = business_start
         self.business_end = business_end
         self.internal_networks = internal_networks
+        self.login_paths = [str(p).lower() for p in (login_paths or DEFAULT_LOGIN_PATHS)]
+        self._http = defaultdict(deque)           # ip -> (t, chemin, statut, tentative de connexion)
         self._auth_fail = defaultdict(deque)      # ip -> (t,)
         self._auth_users = defaultdict(deque)     # ip -> (t, user)
         self._priv_cmds = defaultdict(deque)      # user -> (t, denied)
@@ -105,7 +138,34 @@ class FeatureEngine:
             return self._auth(now, f)
         if event.type == "privilege":
             return self._privilege(now, event, f)
+        if event.type == "http":
+            return self._web(now, f)
         return self._network(now, f)
+
+    # ------------------------------------------------------------------ web
+    def _web(self, now: float, f: dict) -> dict:
+        ip = f["src_ip"]
+        path, query = split_path(f["path"])
+        low = path.lower()
+        is_login = any(p in low for p in self.login_paths) and \
+            (f["method"] == "POST" or "password=" in query.lower())
+        window = self._http[ip]
+        _prune(window, now, 60)
+        window.append((now, low, f["status"], is_login))
+        n = len(window)
+        target = path + query
+        return {
+            "entity_type": "ip", "entity": ip, "method": f["method"], "endpoint": path, "query": query,
+            "status": f["status"], "user_agent": f.get("user_agent", ""),
+            "http_requests_60s": n,
+            "distinct_paths_60s": len({p for _, p, _, _ in window}),
+            "not_found_60s": sum(1 for _, _, s, _ in window if s == 404),
+            "error_ratio_60s": round(sum(1 for _, _, s, _ in window if s >= 400) / n, 3),
+            "login_attempts_60s": sum(1 for *_, lg in window if lg),
+            "query_length": len(query),
+            "special_chars": sum(1 for c in target if c in SPECIAL),
+            "traversal_depth": target.replace("\\", "/").count("../"),
+        }
 
     # ------------------------------------------------------------------ auth
     def _auth(self, now: float, f: dict) -> dict:
