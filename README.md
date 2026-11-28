@@ -270,6 +270,27 @@ Sécurité :
 Les mesures (`evaluate`, `adapt`, `validate`, `bench`, `bilan`) restent toujours simulées, même en mode
 réel : elles ne touchent jamais au pare-feu.
 
+## Démonstration DVWA : attaques web et SOAR gradué
+
+Pas à pas complet pour le jury : **[docs/guide_test_jury.md](docs/guide_test_jury.md)**.
+
+* **Journaux web** : le journal d'accès Apache de DVWA (VM3), relayé par rsyslog dans
+  `/var/log/cybertron/distant.log`, devient un événement `http` (source `syslog`, ou `apache_access` pour un
+  `access.log` brut).
+* **Signatures** : `R-WEB-SQLI` (injection SQL), `R-WEB-XSS` (XSS réfléchi), `R-WEB-BF` (force brute sur la
+  page de connexion). Les motifs ne portent que sur les paramètres décodés et exigent une syntaxe complète :
+  une apostrophe ou le mot « select » seuls ne déclenchent rien.
+* **ML web** : `ecouter --collecter` puis `train --depuis-reels` apprennent la navigation normale ;
+  `python -m cybertron score <journal>` montre le score, le seuil, la distance au normal et le risque de
+  chaque requête. Un scan de répertoires ou une inclusion de fichier devient une `web_anomaly`.
+* **Matrice de décision** (`config/playbooks.yaml`) : signature certaine ou risque ML ≥ 90/100 → blocage
+  automatique (`PB-WEB-BLOCK`) ; risque modéré, compte d'administration ou sous-réseau sensible
+  (`decision.high_impact`) → validation humaine. Le mode et sa raison sont affichés dans la console, le
+  tableau de bord (carte Réponse) et le journal d'audit.
+* **Explication** : délai strict (`llm.timeout_seconds`) ; sinon, phrases de secours par type d'attaque
+  (danger, vecteur, IP, page, horodatage, action, décision), modifiables dans `settings.yaml` (`explanations`).
+* **Répétition sans VM** : `python -m cybertron simulate --dvwa data/repetition`.
+
 ## Architecture
 
 ```
