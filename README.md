@@ -110,7 +110,7 @@ dossier du projet (sous Windows, précédez `python` de `.venv\Scripts\`).
 * Djuidje Martine Anouchka
 * Kumela Nya Océane
 * Momo Fouejio Epiphan
-* Ngongang Fournier
+* Ngongang Noudji Fournier
 * Tchapmo Kamini Guy Junior
 * Wabo Mba Miguel
 * Zegou Megnizon Loe
