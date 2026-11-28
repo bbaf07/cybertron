@@ -93,6 +93,11 @@ ml:
     privilege: scale
     network: scale
     http: scale
+  # Score de risque gradué (sources listées) : confiance = 0,6 + 0,39 × (1 − e^(−distance / échelle)), la distance
+  # étant celle au comportement normal appris le plus proche. Échelle 2 : écart léger ≈ 70/100 (validation
+  # humaine), scan ou inclusion de fichier > 90/100 (blocage automatique, seuil dans playbooks.yaml).
+  risk_scale:
+    http: 2.0
   # Mémoire des attaques manquées signalées par l'analyste (boucle d'adaptation) : rayon d'un exemple =
   # radius_factor × distance au normal connu le plus proche, borné ; sous min_radius, l'exemple est ignoré.
   attack_memory:

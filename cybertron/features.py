@@ -62,6 +62,7 @@ FEATURE_LABELS = {
     "special_chars": "caractères spéciaux dans la requête",
     "traversal_depth": "remontées de répertoire (../)",
     "login_attempts_60s": "tentatives de connexion en 60 s",
+    "normal_distance": "distance au comportement normal appris le plus proche",
     "endpoint": "page visée",
     "payload": "paramètre suspect",
 }

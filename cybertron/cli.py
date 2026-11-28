@@ -10,7 +10,8 @@ Commandes :
   bench         mesure le débit, le temps d'entraînement et la mémoire (P5, P9, P10)
   bilan         écrit le rapport avant / après (F17) dans docs/rapports (Markdown, HTML, JSON)
   inject        injecte une attaque simulée (scénario de config/scenarios.yaml ou fichier JSONL)
-  ecouter       connecteur de journaux réels (auth.log, Zeek conn.log, rsyslog) : analyse ou collecte
+  ecouter       connecteur de journaux réels (auth.log, Zeek conn.log, rsyslog, Apache) : analyse ou collecte
+  score         score du modèle web pour chaque requête d'un journal (montrer comment le ML juge)
   actions       liste les actions réelles (mode real) : blocages, verrouillages, annulations
   annuler       annule une action réelle (déblocage d'IP, déverrouillage de compte)
   report        génère le rapport post-incident Markdown d'un incident
@@ -55,6 +56,11 @@ def _print_metrics(title: str, m: dict) -> None:
 
 
 def cmd_simulate(cfg, args) -> int:
+    if getattr(args, "dvwa", None):
+        from .dvwa import write_rehearsal
+        for name, path in write_rehearsal(args.dvwa).items():
+            print(f"  {name:<9} {path} ({sum(1 for _ in open(path, encoding='utf-8'))} lignes Apache/rsyslog)")
+        return 0
     counts = generate_datasets(cfg["paths"]["data_dir"], attacks_per_type=args.attacks)
     for name, n in counts.items():
         print(f"  {name:<22} {n:>7} événements")
@@ -161,6 +167,42 @@ def cmd_listen(cfg, args) -> int:
     rej = sum(s["rejected"] for s in st["sources"])
     what = "collecté(s)" if args.collecter else f"analysé(s), {totals['incidents']} incident(s) ouvert(s)"
     print(f"{totals['events']} événement(s) {what} ; {ign} ligne(s) sans rapport ignorée(s), {rej} rejetée(s).")
+    return 0
+
+
+def cmd_score(cfg, args) -> int:
+    """Montre comment le modèle web juge chaque requête : score, seuil, distance au normal, risque."""
+    from datetime import timezone
+
+    from .connector import apache_record, syslog_records
+    from .features import engine_from_config, vector
+    from .parser import ParseError, parse_record
+    detector = AnomalyDetector.load(cfg["paths"]["models_dir"])
+    model = detector.models.get("http") if detector else None
+    if model is None:
+        print("Aucun modèle web : collectez la navigation normale (ecouter --collecter) puis train --depuis-reels.")
+        return 1
+    print(f"Modèle v{detector.version} : {model.n_samples} requêtes normales apprises, seuil {model.threshold:.4f} "
+          "(score sous le seuil = anomalie ; risque >= 90/100 = blocage automatique).")
+    engine = engine_from_config(cfg)
+    with open(args.fichier, encoding="utf-8", errors="replace") as fh:
+        for raw in fh:
+            try:
+                recs = syslog_records(raw, tz=timezone.utc) if raw[:4].isdigit() else [apache_record(raw)]
+                event = parse_record((recs or [None])[0])
+            except (ParseError, ValueError, TypeError):
+                continue
+            if event.type != "http":
+                continue
+            f = engine.compute(event)
+            s = float(detector.score_batch("http", [vector("http", f)])[0])
+            det = detector.detection("http", f, s)
+            if det is None and not args.toutes:
+                continue
+            verdict = "normal" if det is None else f"ANOMALIE risque {round(det.confidence * 100)}/100"
+            dist = model.normal_distance(vector("http", f))
+            print(f"  {f['entity']:<15} {f['method']:<5} {(f['endpoint'] + ('?' + f['query'] if f['query'] else ''))[:60]:<60} "
+                  f"score {s:+.4f}  distance {dist if dist is None else round(dist, 2)}  {verdict}")
     return 0
 
 
@@ -406,6 +448,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--config", help="fichier de configuration (défaut : config/settings.yaml)")
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("simulate"); p.add_argument("--attacks", type=int, default=8, help="scénarios par type")
+    p.add_argument("--dvwa", metavar="DOSSIER",
+                   help="écrire des journaux DVWA de répétition (navigation normale et attaques) dans ce dossier")
+    p = sub.add_parser("score", help="score du modèle web pour chaque requête d'un journal (démonstration ML)")
+    p.add_argument("fichier", help="journal Apache brut ou distant.log (rsyslog)")
+    p.add_argument("--toutes", action="store_true", help="afficher aussi les requêtes jugées normales")
     p = sub.add_parser("train", help="entraîne le modèle (base simulée, ou --depuis-reels)")
     p.add_argument("--depuis-reels", action="store_true",
                    help="entraîner sur les journaux réels normaux collectés (ecouter --collecter)")
@@ -463,7 +510,7 @@ def main(argv: list[str] | None = None) -> int:
     handlers = {"simulate": cmd_simulate, "train": cmd_train, "evaluate": cmd_evaluate, "adapt": cmd_adapt,
                 "run": cmd_run, "verify-audit": cmd_verify, "report": cmd_report, "reset": cmd_reset,
                 "demo": cmd_demo, "validate": cmd_validate, "bench": cmd_bench, "bilan": cmd_bilan, "inject": cmd_inject,
-                "ecouter": cmd_listen, "actions": cmd_actions, "annuler": cmd_rollback,
+                "ecouter": cmd_listen, "actions": cmd_actions, "annuler": cmd_rollback, "score": cmd_score,
                 "add-analyst": cmd_add_analyst, "list-analysts": cmd_list_analysts, "remove-analyst": cmd_remove_analyst}
     return handlers[args.command](cfg, args)
 

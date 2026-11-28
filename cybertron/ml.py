@@ -35,7 +35,7 @@ from sklearn.ensemble import IsolationForest
 from sklearn.preprocessing import StandardScaler
 from sklearn.svm import OneClassSVM
 
-from .features import ML_FEATURES
+from .features import ML_FEATURES, vector
 from .signatures import Detection
 
 ATTACK_BY_SOURCE = {"auth": "brute_force", "privilege": "privilege_abuse", "network": "abnormal_traffic",
@@ -58,6 +58,8 @@ class SourceModel:
         self.memory_centers: np.ndarray | None = None   # exemples d'attaque retenus (espace standardisé)
         self.memory_radii: np.ndarray | None = None
         self.memory_ignored = 0
+        self.known: np.ndarray | None = None            # normal appris (standardisé) : score de risque par distance
+        self.risk_scale: float | None = None
 
     def fit(self, base: np.ndarray, extra: np.ndarray | None = None, attacks: np.ndarray | None = None):
         rows = base if extra is None or not len(extra) else np.vstack([base, extra])
@@ -98,7 +100,18 @@ class SourceModel:
         self.threshold = threshold
         self.scale = float(np.std(base_scores)) or 1.0
         self._fit_memory(rows, reported)
+        rs = self.params.get("risk_scale") or {}
+        rs = rs.get(self.source) if isinstance(rs, dict) else None
+        if rs and self.scaler is not None:
+            self.risk_scale = float(rs)
+            self.known = self.scaler.transform(np.unique(rows, axis=0))
         return self
+
+    def normal_distance(self, vector: list[float]) -> float | None:
+        """Distance (variables standardisées) au comportement normal appris le plus proche."""
+        if getattr(self, "known", None) is None:
+            return None
+        return _min_distance(self.scaler.transform(np.asarray([vector], dtype=float))[0], self.known)
 
     def _separable(self, normals: np.ndarray, attacks: np.ndarray) -> np.ndarray | None:
         """Exemples d'attaque qui se distinguent du normal connu (ajout G2.4).
@@ -213,10 +226,16 @@ class AnomalyDetector:
         model = self.models.get(source)
         if model is None or (score >= model.threshold and not memory_hit):
             return None
+        distance = None
         if score < model.threshold:
             gap = (model.threshold - score) / model.scale
             confidence = 0.6 + 0.39 * (1 - math.exp(-gap))
             trigger = self.label
+            if getattr(model, "risk_scale", None):
+                # Score de risque gradué (source http) : plus l'événement est loin de tout normal appris, plus
+                # il est sûr. Un léger écart (navigation inhabituelle) reste modéré et passe par un humain.
+                distance = model.normal_distance(vector(source, features))
+                confidence = 0.6 + 0.39 * (1 - math.exp(-distance / model.risk_scale))
         else:   # dans la frontière du normal, mais tout près d'une attaque signalée par l'analyste
             confidence, trigger = 0.8, f"{self.label} + mémoire d'attaques"
         key_vars = {}
@@ -229,6 +248,8 @@ class AnomalyDetector:
         if source == "auth":
             key_vars["user"] = {"value": features["user"], "normal": None}
         if source == "http":
+            if distance is not None:
+                key_vars["normal_distance"] = {"value": round(distance, 2), "normal": None}
             key_vars["endpoint"] = {"value": features["endpoint"], "normal": None}
             if features.get("query"):
                 key_vars["payload"] = {"value": features["query"][:160], "normal": None}

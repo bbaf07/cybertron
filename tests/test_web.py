@@ -370,6 +370,118 @@ def test_secours_par_type_sans_chiffre_invente(cfg, category):
     assert text.count(". ") + 1 <= 3 and ex.validate(text, p)[0]
 
 
+# --------------------------------------------------------------------------- ML web : la norme, puis l'inconnu
+from cybertron import dvwa  # noqa: E402
+from cybertron.ml import AnomalyDetector  # noqa: E402
+from cybertron.pipeline import training_vectors  # noqa: E402
+
+
+def events(lines):
+    return sorted((parse_record(r) for ln in lines for r in (syslog_records(ln, tz=UTC) or [])), key=lambda e: e.ts)
+
+
+@pytest.fixture(scope="module")
+def web_model():
+    c = load_config()
+    det = AnomalyDetector(c)
+    det.fit(training_vectors(c, events(dvwa.normal_lines())))
+    return c, det
+
+
+def best(c, det, lines):
+    from cybertron.features import engine_from_config, vector
+    eng, top = engine_from_config(c), None
+    for e in events(lines):
+        f = eng.compute(e)
+        d = det.detection("http", f, float(det.score_batch("http", [vector("http", f)])[0]))
+        if d and (top is None or d.confidence > top.confidence):
+            top = d
+    return top
+
+
+def test_ml_web_apprend_la_navigation_normale(web_model):
+    c, det = web_model
+    from cybertron.features import engine_from_config, vector
+    eng = engine_from_config(c)
+    fresh = events(dvwa.normal_lines(sessions=30, seed=99))                # une autre journée normale
+    flagged = [d for e in fresh if (d := det.detection("http", (f := eng.compute(e)),
+                                                       float(det.score_batch("http", [vector("http", f)])[0])))]
+    assert len(flagged) / len(fresh) < 0.02                                # moins de 2 % de faux positifs
+    assert all(d.confidence < 0.9 for d in flagged)                         # jamais de blocage automatique
+
+
+@pytest.mark.parametrize("name,auto", [("scan", True), ("lfi", True), ("atypique", False)])
+def test_ml_web_attaque_inconnue_score_gradue(web_model, name, auto):
+    c, det = web_model
+    d = best(c, det, dvwa.attack_lines()[name])
+    assert d is not None and d.attack_type == "web_anomaly" and d.source == "ml"
+    assert (d.confidence >= 0.9) is auto
+    assert d.key_vars["normal_distance"]["value"] > 1 and d.key_vars["endpoint"]["value"].startswith("/dvwa/")
+
+
+def test_ml_web_bout_en_bout_par_la_cli(tmp_path, capsys):
+    """Collecte de la navigation normale, entraînement, score, puis écoute : scan et LFI bloqués,
+    charge atypique soumise à l'analyste, chacun avec sa raison et son explication."""
+    import yaml as _yaml
+
+    from cybertron.cli import main
+    reh = dvwa.write_rehearsal(tmp_path / "rep")
+    distant_log = tmp_path / "distant.log"
+    data = _yaml.safe_load(Path(load_config.__globals__["DEFAULT_CONFIG"]).read_text(encoding="utf-8"))
+    data["paths"] = {**data["paths"], "data_dir": str(tmp_path), "database": str(tmp_path / "t.db"),
+                     "audit_jsonl": str(tmp_path / "a.jsonl"), "models_dir": str(tmp_path / "models"),
+                     "reports_dir": str(tmp_path / "reports"), "real_normal": str(tmp_path / "reels.jsonl"),
+                     "connector_status": str(tmp_path / "status.json")}
+    data["llm"]["enabled"] = False
+    data["connector"] = {"enabled": True, "sources": {"distant": {"type": "syslog", "path": str(distant_log)}}}
+    conf = tmp_path / "settings.yaml"
+    conf.write_text(_yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+
+    distant_log.write_text(reh["normal"].read_text(encoding="utf-8"), encoding="utf-8")
+    assert main(["--config", str(conf), "ecouter", "--collecter"]) == 0
+    assert main(["--config", str(conf), "train", "--depuis-reels", "--reels-seulement"]) == 0
+    out = capsys.readouterr().out
+    assert "premier modèle" in out and "http" in out
+    assert main(["--config", str(conf), "score", str(reh["attaques"])]) == 0
+    out = capsys.readouterr().out
+    assert "ANOMALIE risque" in out and "etc/passwd" in out
+    distant_log.write_text("\n".join(dvwa.attack_lines()["scan"] + dvwa.attack_lines()["lfi"]
+                                     + dvwa.attack_lines()["atypique"]) + "\n", encoding="utf-8")
+    assert main(["--config", str(conf), "ecouter"]) == 0
+    out = capsys.readouterr().out
+    assert "web_anomaly" in out and "PB-WEB-BLOCK" in out and "décision automatique" in out
+    store = Store(str(tmp_path / "t.db"))
+    incs = store.list_incidents()
+    assert len(incs) == 1                                  # même IP, même type : un seul incident regroupé
+    assert incs[0]["decision_mode"] == "automatique" and "/100" in incs[0]["decision_reason"]
+    assert "anomalie web" in incs[0]["explanation"]
+
+
+def test_ml_web_score_modere_validation_humaine(web_model, tmp_path):
+    c, det = web_model
+    c = load_config(overrides={"paths": {"data_dir": str(tmp_path), "database": str(tmp_path / "t.db"),
+                                         "audit_jsonl": str(tmp_path / "a.jsonl"), "models_dir": str(tmp_path / "m")},
+                               "llm": {"enabled": False}})
+    agent = CyberTronAgent(c, store=Store(c["paths"]["database"], c["paths"]["audit_jsonl"]), detector=det,
+                           explain=False)
+    inc = agent.process_stream(events(dvwa.attack_lines()["atypique"]))[0]
+    assert inc["attack_type"] == "web_anomaly" and inc["status"] == PENDING
+    assert inc["decision_mode"] == "validation humaine" and "modéré" in inc["decision_reason"]
+    assert agent.store.blocked_ips() == []
+    agent.human_decision(inc["incident_id"], "approve", "momo", "inclusion de fichier confirmée")
+    assert [b["ip"] for b in agent.store.blocked_ips()] == [dvwa.ATTACKER]
+
+
+def test_ancien_modele_sans_source_http_reste_utilisable(tmp_path, lab_data):
+    from cybertron.pipeline import train
+    c = load_config(overrides={"paths": {"models_dir": str(tmp_path)}})
+    old = train(c, lab_data["train"][:3000], save=False)
+    del old.extra_normals["http"], old.attack_examples["http"]           # modèle enregistré avant http
+    old.add_feedback("http", [1, 1, 0, 0, 0, 0, 0], is_attack=False)
+    old.retrain()
+    assert "http" not in old.models and old.ready
+
+
 def test_essai_a_blanc_aucune_commande(tmp_path):
     run = FakeRun()
     agent = make_agent(vm3_cfg(tmp_path, dry_run=True), run)
