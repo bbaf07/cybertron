@@ -1197,6 +1197,8 @@ def main_area() -> None:
                       f'<div class="hx-peek"><dl><dt>Playbook</dt><dd>{esc(pb["name"])} ({esc(i["playbook"])})</dd>'
                       f'<dt>Prévu</dt><dd>{esc(pb["action"])}</dd><dt>Exécuté</dt><dd>{esc(i["action_taken"])}</dd>'
                       f'<dt>Confiance</dt><dd>{i["confidence"]:.2f}</dd>'
+                      + (f'<dt>Mode de décision</dt><dd>{esc(i["decision_mode"])} : {esc(i["decision_reason"])}</dd>'
+                         if i.get("decision_mode") else "")
                       + (f'<dt>Décision</dt><dd>{esc(i["decision"])} par {esc(i["decided_by"])} : '
                          f'{esc(i["decision_comment"])}</dd>' if i["decided_by"] else "")
                       + "".join(f'<dt>Ticket</dt><dd>{esc(t["ticket_id"])} ({esc(t["priority"])}) pour {esc(t["assignee"])}</dd>'

@@ -482,6 +482,32 @@ def test_ancien_modele_sans_source_http_reste_utilisable(tmp_path, lab_data):
     assert "http" not in old.models and old.ready
 
 
+def test_tableau_de_bord_affiche_mode_et_raison(tmp_path, monkeypatch):
+    import streamlit as st
+    import yaml as _yaml
+    from streamlit.testing.v1 import AppTest
+    data = _yaml.safe_load(Path(load_config.__globals__["DEFAULT_CONFIG"]).read_text(encoding="utf-8"))
+    data["paths"] = {**data["paths"], "data_dir": str(tmp_path), "database": str(tmp_path / "t.db"),
+                     "audit_jsonl": str(tmp_path / "a.jsonl"), "models_dir": str(tmp_path / "models"),
+                     "reports_dir": str(tmp_path / "reports"), "connector_status": str(tmp_path / "s.json")}
+    data["llm"]["enabled"] = False
+    conf = tmp_path / "settings.yaml"
+    conf.write_text(_yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+    c = load_config(str(conf))
+    agent = make_agent(c)
+    agent.process_stream(events(dvwa.attack_lines()["sqli"]))
+    st.cache_resource.clear()
+    monkeypatch.setenv("CYBERTRON_CONFIG", str(conf))
+    at = AppTest.from_file(str(Path(__file__).resolve().parent.parent / "dashboard" / "app.py"), default_timeout=120)
+    at.run()
+    assert not at.exception
+    at.button(key="nav_enq").click().run()                                 # onglet Enquête
+    assert not at.exception
+    page = " ".join(m.value for m in at.markdown)
+    assert "Mode de décision" in page and "automatique" in page and "blocage immédiat" in page
+    st.cache_resource.clear()
+
+
 def test_essai_a_blanc_aucune_commande(tmp_path):
     run = FakeRun()
     agent = make_agent(vm3_cfg(tmp_path, dry_run=True), run)

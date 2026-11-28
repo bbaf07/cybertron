@@ -211,3 +211,11 @@ response:
   whitelist:
     ips: []                 # jamais bloquées : IP de CyberTron, de l'administrateur du labo, passerelle…
     users: [root]           # jamais verrouillés
+# Exemple pour la démonstration DVWA (à activer seulement dans le labo, voir docs/guide_test_jury.md) :
+# lab:      networks: [192.168.20.0/24]
+# response:
+#   mode: real
+#   dry_run: false          # garder true pour la répétition : commandes construites et journalisées, jamais lancées
+#   sudo: true              # sur VM3 : cybertron ALL=(root) NOPASSWD: /usr/sbin/nft, /usr/sbin/iptables
+#   target: {host: 192.168.20.2, user: cybertron, key_path: /home/cybertron/.ssh/cybertron_vm3, port: 22}
+#   whitelist: {ips: [192.168.20.1, 192.168.20.50], users: [root]}   # VM2 (CyberTron) et poste d'administration
