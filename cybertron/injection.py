@@ -51,6 +51,9 @@ def lab_ip(value: str, what: str = "adresse", networks=None) -> str:
     except ValueError as exc:
         raise ScenarioError(f"{what} invalide : {value}") from exc
     extra = list(networks or [])
+    if extra and not any(ip.version == n.version and ip in n for n in DOC_NETWORKS + extra + [LAB_NETWORK]):
+        raise ScenarioError(f"{what} {ip} refusée : hors du réseau du laboratoire (lab.networks : "
+                            f"{', '.join(str(n) for n in extra)}).")
     if not (ip in LAB_NETWORK or any(ip.version == n.version and ip in n for n in DOC_NETWORKS + extra)):
         raise ScenarioError(f"{what} {ip} refusée : laboratoire uniquement (192.0.2.0/24, 198.51.100.0/24, "
                             "203.0.113.0/24 ou réseau interne 10.0.0.0/8).")

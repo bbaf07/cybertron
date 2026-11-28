@@ -9,6 +9,11 @@ comportement normal par le modèle, puis CyberTron qui détecte, explique et blo
 et une attaque inconnue, avec le choix entre blocage automatique et validation humaine, et le secours
 quand le LLM est coupé ou lent.
 
+> **Déploiement sur les VM** : commandes exactes, phase par phase, dans
+> [plan_execution_lundi.md](plan_execution_lundi.md). Trafic légitime de la collecte :
+> [`scripts/trafic_normal_dvwa.sh`](../scripts/trafic_normal_dvwa.sh). Démo sans VM1 : panneau
+> « Démo DVWA » du tableau de bord (analyste connecté).
+
 > **Cadre.** Tout se passe dans le laboratoire isolé de l'équipe : VM1 (attaquant), VM2 (collectrice,
 > CyberTron, `192.168.20.1`), VM3 (DVWA, `192.168.20.2`). Les attaques visent uniquement DVWA, application
 > volontairement vulnérable installée par l'équipe. CyberTron refuse de démarrer hors du mode `lab`, ne bloque
@@ -266,5 +271,6 @@ python3 -m pytest -q                  # tests automatiques (parseurs, règles, m
 
 La règle d'or de la charte prévoit des **actions simulées**. Le blocage réel sur VM3 est une extension
 **désactivée par défaut** (`response.mode: simulated`), qui ne s'active que par configuration explicite,
-dans le seul réseau du laboratoire, avec liste blanche, essai à blanc, annulation et audit. La décision de
-l'utiliser devant le jury revient au Product Owner.
+dans le seul réseau du laboratoire, avec liste blanche, essai à blanc, annulation et audit. Le Product
+Owner a validé son activation dans le laboratoire, avec une liste blanche stricte (VM2 `192.168.20.1` et
+son IP d'administration).
