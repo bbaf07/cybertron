@@ -10,7 +10,7 @@ Boucle d'adaptation (§6.2) : la journée « retours » est revue par l'analyste
 confirmés rejoignent la base normale du modèle, les attaques manquées alimentent la mémoire
 d'attaques (et recalibrent le seuil), puis le modèle est réentraîné.
 
-Promotion conditionnelle (ajout G4) : la version candidate n'est gardée que si, sur une journée de
+Promotion conditionnelle (ajout G2.4) : la version candidate n'est gardée que si, sur une journée de
 validation distincte, son rappel ne baisse pas et sa précision ou son F1 est au moins égal. Sinon,
 l'ancien modèle reste en service ; la décision est tracée dans ``registry.json`` et dans l'audit.
 

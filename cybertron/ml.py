@@ -14,7 +14,7 @@ Seuil : le plus bas score obtenu par la base normale d'apprentissage (aucun comp
 appris n'est signalé). Boucle d'adaptation (SF-06) : les faux positifs confirmés rejoignent la
 base d'apprentissage ; les attaques manquées remontent le seuil, dans une limite fixée.
 
-Mémoire d'attaques (ajout G4) : un One-Class SVM n'apprend que le normal, il ne peut donc pas
+Mémoire d'attaques (ajout G2.4) : un One-Class SVM n'apprend que le normal, il ne peut donc pas
 « apprendre » une attaque qu'il a laissée passer. Les attaques manquées signalées par l'analyste sont
 gardées comme exemples : un événement très proche de l'un d'eux (variables standardisées) est
 signalé. Le rayon de chaque exemple vaut une fraction de sa distance au comportement normal connu le
@@ -100,7 +100,7 @@ class SourceModel:
         return self
 
     def _separable(self, normals: np.ndarray, attacks: np.ndarray) -> np.ndarray | None:
-        """Exemples d'attaque qui se distinguent du normal connu (ajout G4).
+        """Exemples d'attaque qui se distinguent du normal connu (ajout G2.4).
 
         Une attaque lente commence souvent par des événements identiques à l'activité normale (un
         seul échec de connexion, par exemple). Remonter le seuil pour les couvrir ferait signaler le
