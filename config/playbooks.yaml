@@ -1,0 +1,88 @@
+# =============================================================================
+# CyberTron (P2027-4) - Playbooks de réponse et table de décision
+#
+# Ce fichier se modifie sans toucher au code : ajoutez un playbook dans « playbooks », puis une
+# règle de correspondance dans « selection ». Il est validé au démarrage : une étape inconnue, un
+# paramètre inconnu ou un playbook introuvable arrêtent CyberTron avec un message clair.
+#
+# Le LLM ne choisit jamais : l'agent applique la première règle de « selection » qui correspond
+# à la détection (type d'attaque, règle déclenchante, détecteur, gravité, confiance).
+#
+# Étapes disponibles (simulées par défaut ; avec response.mode: real dans settings.yaml, block_ip,
+# quarantine et lock_account exécutent aussi la commande système, avec liste blanche et annulation) :
+#   alert          alerte dans le tableau de bord
+#   block_ip       blocage simulé de l'IP source (si l'entité est une IP)
+#   quarantine     isolation simulée du compte
+#   lock_account   verrouillage simulé du compte (connexions refusées)
+#   ticket         ticket simulé       paramètres : priority (P1, P2, P3 ou auto), assignee
+#   notification   notification simulée paramètres : recipient, channel
+#   escalate       ticket P1 + notification du destinataire   paramètre : to
+#   report         rapport post-incident Markdown dans data/reports (base persistante seulement)
+#
+# Chaque étape accepte « requires_human: true » : elle attend alors la validation signée d'un
+# analyste (l'incident passe en PENDING_HUMAN_VALIDATION). Les étapes sans validation partent tout
+# de suite. Pour quarantine et lock_account, « target » vaut auto (défaut), entity ou targeted_user.
+# =============================================================================
+
+version: 1
+
+playbooks:
+  PB-ALERT-BLOCK:
+    name: "Alerte & blocage IP"
+    steps:
+      - action: alert
+      - action: block_ip
+
+  PB-BF-COMPROMIS:
+    name: "Alerte, blocage IP & escalade (compte peut-être compromis)"
+    description: >-
+      Succès de connexion juste après une série d'échecs (R-BF-02) : le mot de passe a peut-être été
+      trouvé. En plus de l'alerte et du blocage, le responsable SOC reçoit un ticket P1 et une notification.
+    steps:
+      - action: alert
+      - action: block_ip
+      - action: escalate
+        to: responsable SOC
+
+  PB-QUARANTINE:
+    name: "Quarantaine du compte"
+    steps:
+      - action: alert
+      - action: quarantine
+        requires_human: true
+
+  PB-ESCALATE:
+    name: "Escalade analyste"
+    steps:
+      - action: alert
+      - action: ticket
+        priority: auto          # P1 si la gravité est Critique ou Élevé, sinon P2
+        assignee: analyste SOC
+        requires_human: true
+      - action: notification
+        recipient: analyste SOC
+        requires_human: true
+
+  PB-TRAFIC-SURVEILLANCE:
+    name: "Surveillance du trafic (gravité faible)"
+    steps:
+      - action: alert
+      - action: ticket
+        priority: P3
+        assignee: analyste SOC
+        requires_human: true
+
+# Règles de correspondance, lues dans l'ordre : la première qui correspond l'emporte.
+# Critères possibles dans « when » : attack_type, trigger, detector (signature ou ml), severity,
+# min_confidence, entity_type. Une liste veut dire « l'une de ces valeurs ».
+selection:
+  - when: {attack_type: brute_force, trigger: R-BF-02}
+    playbook: PB-BF-COMPROMIS
+  - when: {attack_type: brute_force}
+    playbook: PB-ALERT-BLOCK
+  - when: {attack_type: privilege_abuse}
+    playbook: PB-QUARANTINE
+  - when: {attack_type: abnormal_traffic, severity: Faible}
+    playbook: PB-TRAFIC-SURVEILLANCE
+  - when: {attack_type: abnormal_traffic}
+    playbook: PB-ESCALATE

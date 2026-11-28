@@ -1,6 +1,6 @@
 """Persistance SQLite et journal d'audit immuable (doc. technique §3.2, §7.3, SNF-02).
 
-* L'état (incidents, IP bloquées, comptes en quarantaine, tickets, retours analyste, mesures)
+* L'état (incidents, IP bloquées, comptes en quarantaine, tickets, notifications, retours analyste, mesures)
   est stocké dans SQLite pour survivre à un redémarrage.
 * Le journal d'audit est double : table SQLite ``audit_log`` + fichier JSON append-only.
   Chaque ligne est scellée par un hash SHA-256 chaîné au hash précédent ; des déclencheurs
@@ -48,11 +48,18 @@ BEGIN SELECT RAISE(ABORT, 'journal d''audit immuable : suppression interdite'); 
 CREATE TABLE IF NOT EXISTS blocked_ips (ip TEXT PRIMARY KEY, blocked_at TEXT, incident_id TEXT);
 CREATE TABLE IF NOT EXISTS quarantined_accounts (user TEXT PRIMARY KEY, quarantined_at TEXT, incident_id TEXT,
                                                  approved_by TEXT);
+CREATE TABLE IF NOT EXISTS locked_accounts (user TEXT PRIMARY KEY, locked_at TEXT, incident_id TEXT, locked_by TEXT);
 CREATE TABLE IF NOT EXISTS tickets (ticket_id TEXT PRIMARY KEY, created_at TEXT, incident_id TEXT,
                                     priority TEXT, assignee TEXT, summary TEXT, status TEXT);
+CREATE TABLE IF NOT EXISTS notifications (notification_id TEXT PRIMARY KEY, created_at TEXT, incident_id TEXT,
+                                          recipient TEXT, channel TEXT, message TEXT);
 CREATE TABLE IF NOT EXISTS feedback (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT, incident_id TEXT,
                                      label TEXT, source TEXT, vector TEXT, analyst TEXT, comment TEXT,
                                      used_in_version INTEGER);
+CREATE TABLE IF NOT EXISTS real_actions (action_id TEXT PRIMARY KEY, created_at TEXT, incident_id TEXT, kind TEXT,
+                                         target TEXT, host TEXT, backend TEXT, dry_run INTEGER, status TEXT,
+                                         command TEXT, rollback TEXT, output TEXT, operator TEXT,
+                                         rolled_back_at TEXT, rolled_back_by TEXT);
 CREATE TABLE IF NOT EXISTS evaluations (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT, name TEXT,
                                         model_version INTEGER, metrics TEXT);
 """
@@ -61,7 +68,7 @@ AUDIT_FIELDS = ["event_id", "timestamp", "record_type", "incident_id", "raw_log_
                 "llm_explanation", "explanation_mode", "action_proposed", "action_taken", "human_operator_id",
                 "decision", "comment", "prev_hash"]
 JSON_COLUMNS = {"key_vars", "feature_vector", "raw_log", "ground_truth", "raw_log_snapshot",
-                "detection_metadata", "vector", "metrics"}
+                "detection_metadata", "vector", "metrics", "command", "rollback"}
 
 
 def utc_now() -> str:
@@ -163,11 +170,30 @@ class Store:
         self._exec("INSERT OR REPLACE INTO quarantined_accounts VALUES (?,?,?,?)",
                    (user, utc_now(), incident_id, approved_by))
 
+    def lock_account(self, user: str, incident_id: str, locked_by: str) -> None:
+        self._exec("INSERT OR REPLACE INTO locked_accounts VALUES (?,?,?,?)", (user, utc_now(), incident_id, locked_by))
+
+    def locked_accounts(self) -> list[dict]:
+        return self._rows("SELECT * FROM locked_accounts ORDER BY locked_at DESC")
+
     def create_ticket(self, incident_id: str, priority: str, assignee: str, summary: str) -> str:
         ticket_id = f"TCK-{uuid.uuid4().hex[:8].upper()}"
         self._exec("INSERT INTO tickets VALUES (?,?,?,?,?,?,?)",
                    (ticket_id, utc_now(), incident_id, priority, assignee, summary, "OUVERT"))
         return ticket_id
+
+    def notify(self, incident_id: str, recipient: str, message: str, channel: str = "tableau de bord") -> str:
+        """Notification simulée (aucun envoi réel : elle est seulement inscrite dans la base)."""
+        notification_id = f"NTF-{uuid.uuid4().hex[:8].upper()}"
+        self._exec("INSERT INTO notifications VALUES (?,?,?,?,?,?)",
+                   (notification_id, utc_now(), incident_id, recipient, channel, message))
+        return notification_id
+
+    def notifications(self, incident_id: str | None = None) -> list[dict]:
+        if incident_id:
+            return self._rows("SELECT * FROM notifications WHERE incident_id = ? ORDER BY created_at DESC",
+                              (incident_id,))
+        return self._rows("SELECT * FROM notifications ORDER BY created_at DESC")
 
     def blocked_ips(self) -> list[dict]:
         return self._rows("SELECT * FROM blocked_ips ORDER BY blocked_at DESC")
@@ -177,6 +203,32 @@ class Store:
 
     def tickets(self) -> list[dict]:
         return self._rows("SELECT * FROM tickets ORDER BY created_at DESC")
+
+    # ------------------------------------------- actions réelles (mode real)
+    def add_real_action(self, action: dict) -> None:
+        cols = list(action)
+        values = [_dumps(v) if k in JSON_COLUMNS else v for k, v in action.items()]
+        self._exec(f"INSERT INTO real_actions ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})", values)
+
+    def update_real_action(self, action_id: str, **fields) -> None:
+        sets = ", ".join(f"{k} = ?" for k in fields)
+        self._exec(f"UPDATE real_actions SET {sets} WHERE action_id = ?", list(fields.values()) + [action_id])
+
+    def get_real_action(self, action_id: str) -> dict | None:
+        rows = self._rows("SELECT * FROM real_actions WHERE action_id = ?", (action_id,))
+        return rows[0] if rows else None
+
+    def real_actions(self, status: str | None = None) -> list[dict]:
+        if status:
+            return self._rows("SELECT * FROM real_actions WHERE status = ? ORDER BY created_at DESC", (status,))
+        return self._rows("SELECT * FROM real_actions ORDER BY created_at DESC")
+
+    def active_real_action(self, kind: str, target: str, host: str, dry_run: bool = False) -> dict | None:
+        """Action encore en place (exécutée ou à blanc, pas annulée) sur la même cible et la même machine."""
+        rows = self._rows("SELECT * FROM real_actions WHERE kind = ? AND target = ? AND host = ? "
+                          "AND dry_run = ? AND status IN ('executed', 'dry_run') ORDER BY created_at DESC LIMIT 1",
+                          (kind, target, host, int(bool(dry_run))))
+        return rows[0] if rows else None
 
     # ----------------------------------------------------- retours analyste
     def add_feedback(self, incident_id: str | None, label: str, source: str, vector: list | None,

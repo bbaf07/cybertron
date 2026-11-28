@@ -17,6 +17,8 @@ services:
       - CYBERTRON_LLM_URL=http://ollama:11434
     volumes:
       - cybertron-data:/app/data
+      # Facultatif : modifier settings.yaml, playbooks.yaml ou scenarios.yaml sans reconstruire l'image
+      # - ./config:/app/config:ro
     networks: [lab]
 
   proxy:

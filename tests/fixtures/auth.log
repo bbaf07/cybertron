@@ -1,0 +1,15 @@
+Nov 15 10:00:01 victime sshd[1201]: Failed password for invalid user admin from 10.10.10.66 port 50122 ssh2
+Nov 15 10:00:03 victime sshd[1201]: Failed password for root from 10.10.10.66 port 50124 ssh2
+Nov 15 10:00:05 victime sshd[1203]: message repeated 4 times: [ Failed password for root from 10.10.10.66 port 50126 ssh2]
+Nov 15 10:00:20 victime sshd[1210]: Accepted password for alice from 10.10.10.66 port 50130 ssh2
+Nov 15 10:00:21 victime sshd[1210]: pam_unix(sshd:session): session opened for user alice(uid=1001) by (uid=0)
+Nov 15 10:01:00 victime CRON[1300]: pam_unix(cron:session): session opened for user root(uid=0) by (uid=0)
+Nov 15 10:02:10 victime sudo:    alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/cat /etc/shadow
+Nov 15 10:02:30 victime sudo:      bob : user NOT in sudoers ; TTY=pts/1 ; PWD=/home/bob ; USER=root ; COMMAND=/usr/sbin/visudo
+Nov 15 10:02:40 victime sudo:      bob : 3 incorrect password attempts ; TTY=pts/1 ; PWD=/home/bob ; USER=root ; COMMAND=/usr/bin/id
+Nov 15 10:02:41 victime sudo: pam_unix(sudo:auth): authentication failure; logname=bob uid=1002 euid=0 tty=/dev/pts/1 ruser=bob rhost=  user=bob
+Nov 15 10:03:00 victime su: (to root) alice on pts/0
+Nov 15 10:03:05 victime su[1400]: FAILED SU (to root) bob on pts/1
+2026-11-15T10:04:00.123456+01:00 victime sshd-session[1500]: Failed publickey for carol from 10.10.10.67 port 40000 ssh2
+<38>1 2026-11-15T09:05:00Z victime sshd 1600 - - Accepted publickey for carol from 10.10.10.67 port 40002 ssh2
+ceci nest pas une ligne syslog

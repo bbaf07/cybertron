@@ -36,10 +36,13 @@ if str(ROOT) not in sys.path:
 from cybertron import auth  # noqa: E402
 from cybertron.agent import CyberTronAgent  # noqa: E402
 from cybertron.config import load_config  # noqa: E402
+from cybertron.connector import read_status  # noqa: E402
 from cybertron.features import FEATURE_LABELS  # noqa: E402
+from cybertron.injection import ScenarioError, inject, scenarios_from_config  # noqa: E402
 from cybertron.parser import read_jsonl  # noqa: E402
+from cybertron.ml import read_registry  # noqa: E402
 from cybertron.pipeline import evaluate  # noqa: E402
-from cybertron.playbooks import PENDING, PLAYBOOKS  # noqa: E402
+from cybertron.playbooks import PENDING  # noqa: E402
 from cybertron.report import ATTACK_FR, export_audit, incident_report  # noqa: E402
 
 st.set_page_config(page_title="CyberTron · Supervision SOC",
@@ -563,7 +566,9 @@ def open_incident(incident_id: str) -> None:
 with st.sidebar:
     st.markdown('<div class="ct-side-name" style="display:flex;align-items:center;gap:10px">' + logo_svg("idle", still=True)
                 + 'CyberTron</div>'
-                '<div class="ct-side-sub">Supervision SOC du laboratoire. Aucune action réelle n\'est exécutée.</div>',
+                '<div class="ct-side-sub">Supervision SOC du laboratoire. '
+                + ("Mode réel : blocages et verrouillages exécutés sur les machines du labo."
+                   if agent.responder else "Aucune action réelle n\'est exécutée.") + '</div>',
                 unsafe_allow_html=True)
     st.markdown('<div class="ct-side-h">Analyste</div>', unsafe_allow_html=True)
     # Connexion obligatoire pour signer une décision : l'identité vient d'un compte, pas d'un champ libre
@@ -611,14 +616,101 @@ with st.sidebar:
         agent.stream_pos = total
         st.rerun()
 
+    # Injection d'attaque à la demande (démonstration, tests) : réservée à l'analyste connecté et
+    # scellée dans le journal d'audit. Scénarios : config/scenarios.yaml ; adresses du laboratoire seulement.
+    if st.session_state.get("analyst"):
+        st.markdown('<div class="ct-side-h">Injecter une attaque</div>', unsafe_allow_html=True)
+        try:
+            scen_book = scenarios_from_config(cfg)
+        except ScenarioError as exc:
+            st.error(str(exc))
+        else:
+            with st.form("inject", border=False):
+                scen = st.selectbox("Scénario", list(scen_book.scenarios),
+                                    format_func=lambda n: scen_book.scenarios[n]["label"])
+                inj_ip = st.text_input("IP source (facultatif)", placeholder="ex. 198.51.100.77",
+                                       help="Plages de documentation (RFC 5737) ou réseau du labo 10.0.0.0/8.")
+                inj_user = st.text_input("Compte (facultatif)", placeholder="ex. alice")
+                inj_level = st.select_slider("Intensité", options=[0.5, 1.0, 2.0, 3.0, 5.0], value=1.0,
+                                             format_func=lambda x: f"× {x:g}")
+                if st.form_submit_button("Injecter", use_container_width=True):
+                    start = None
+                    if agent.stream_pos:       # juste après le dernier journal ingéré : l'attaque s'inscrit dans la journée
+                        try:
+                            last = json.loads(agent.stream_lines[agent.stream_pos - 1])["timestamp"]
+                            start = datetime.fromisoformat(last.replace("Z", "+00:00")) + timedelta(seconds=30)
+                        except (ValueError, KeyError, TypeError):
+                            start = None
+                    try:
+                        events = scen_book.generate(scen, ip=inj_ip.strip() or None, user=inj_user.strip() or None,
+                                                    intensity=inj_level, start=start)
+                    except ScenarioError as exc:
+                        st.error(str(exc))
+                    else:
+                        res = inject(agent, [json.dumps(e) for e in events], st.session_state["analyst"],
+                                     f"scénario {scen} (tableau de bord)")
+                        st.session_state["inject_msg"] = (f"{res['lines']} événement(s) injecté(s), "
+                                                          f"{len(set(res['incidents']))} incident(s) ouvert(s).")
+                        if res["incidents"]:
+                            st.session_state["last_detect"] = time.time()
+                        st.rerun()
+            if st.session_state.get("inject_msg"):
+                st.markdown(f'<div class="ct-status-line">{esc(st.session_state.pop("inject_msg"))}</div>',
+                            unsafe_allow_html=True)
+
     st.markdown('<div class="ct-side-h">État du système</div>', unsafe_allow_html=True)
     llm_ok = llm_status(cfg["llm"]["url"])
     model = f"{agent.detector.label} v{agent.detector.version}" if agent.detector else "non entraîné"
+    _reg = read_registry(cfg["paths"]["models_dir"])
+    if _reg and _reg[-1].get("status") == "rejeté":
+        model += f" (v{_reg[-1]['version']} rejetée)"
     st.markdown(
         f'<div class="ct-status-line">Explications : {"LLM local (Ollama)" if llm_ok else "modèles de phrases (Ollama absent)"}</div>'
         f'<div class="ct-status-line">Modèle : {esc(model)}</div>'
         + (f'<div class="ct-status-line">Lignes rejetées par le parseur : {agent.parse_stats.rejected}</div>'
            if agent.parse_stats.rejected else ""), unsafe_allow_html=True)
+
+    # Point 10 : mode de réponse, connecteur de journaux réels, annulation des actions réelles
+    st.markdown(f'<div class="ct-status-line">Réponses : '
+                f'{esc(agent.responder.describe() if agent.responder else "simulées (response.mode: simulated)")}</div>',
+                unsafe_allow_html=True)
+    conn_st = read_status(cfg)
+    if conn_st is None:
+        conn_lines = ["Connecteur : jamais lancé (python -m cybertron ecouter)"]
+    else:
+        conn_lines = [f"Connecteur : {conn_st.get('mode', '?')}, état du {short_ts(conn_st.get('updated_at'))}"]
+        for src in conn_st.get("sources", []):
+            if not src.get("enabled", True):
+                conn_lines.append(f"{src['name']} : désactivée")
+            else:
+                conn_lines.append(f"{src['name']} : {'présent' if src.get('exists') else 'fichier absent'}, "
+                                  f"{src.get('events', 0)} événement(s), {src.get('rejected', 0)} rejetée(s)")
+    st.markdown("".join(f'<div class="ct-status-line">{esc(t)}</div>' for t in conn_lines), unsafe_allow_html=True)
+    undoable = [a for a in store.real_actions() if a["status"] in ("executed", "dry_run")]
+    if undoable:
+        st.markdown('<div class="ct-side-h">Actions réelles en place</div>', unsafe_allow_html=True)
+        st.dataframe([{"Action": a["action_id"], "Type": "blocage IP" if a["kind"] == "block_ip" else "verrouillage",
+                       "Cible": a["target"], "Machine": a["host"],
+                       "Statut": "à blanc" if a["status"] == "dry_run" else "exécutée"} for a in undoable],
+                     hide_index=True, use_container_width=True)
+        if st.session_state.get("analyst"):
+            chosen = st.selectbox("Action à annuler", [a["action_id"] for a in undoable],
+                                  format_func=lambda x: next(f"{a['action_id']} ({a['target']})"
+                                                             for a in undoable if a["action_id"] == x))
+            if st.button("Annuler l'action", use_container_width=True):
+                try:
+                    res = agent.rollback_action(chosen, st.session_state["analyst"])
+                except (KeyError, ValueError) as exc:
+                    st.error(str(exc))
+                else:
+                    st.session_state["rollback_msg"] = res["text"]
+                    st.rerun()
+        else:
+            st.markdown('<div class="ct-status-line">Connectez-vous pour annuler une action.</div>',
+                        unsafe_allow_html=True)
+    if st.session_state.get("rollback_msg"):
+        st.markdown(f'<div class="ct-status-line">{esc(st.session_state.pop("rollback_msg"))}</div>',
+                    unsafe_allow_html=True)
 
 LIVE_STEP = {"Lente": 60, "Normale": 160, "Rapide": 450}  # journaux ingérés par tic d'1,5 s
 
@@ -649,7 +741,9 @@ def before_after() -> tuple[dict, dict] | None:
     if not evals:
         return None
     first = next((e["metrics"] for e in evals if e["name"] == "avant réentraînement"), evals[0]["metrics"])
-    return first, evals[-1]["metrics"]
+    # les mesures du scénario « nouvelles attaques » portent sur une autre journée : pas dans les indicateurs
+    usual = [e for e in evals if "nouvelles attaques" not in e["name"]] or evals
+    return first, usual[-1]["metrics"]
 
 
 def target_of(i: dict) -> str:
@@ -789,7 +883,7 @@ def position_gauge(md: dict) -> str:
 
 
 def chain_steps(i: dict, md: dict) -> str:
-    pb = PLAYBOOKS[i["attack_type"]]
+    pb = agent.playbooks.playbooks.get(i["playbook"], {})
     human = pb.get("requires_human")
     if i["status"] == PENDING:
         hv = ("now", "Validation humaine", "en attente")
@@ -1049,7 +1143,7 @@ def main_area() -> None:
           else:
               i = focus
               md = score_of(i)
-              pb = PLAYBOOKS[i["attack_type"]]
+              pb = agent.playbooks.playbooks.get(i["playbook"]) or {"name": i["playbook"], "action": i["action_proposed"]}
               sev_color = SEV.get(i["severity"], MUTED)
               detected = parse_ts(i["detected_at"])
               st.markdown(
@@ -1069,7 +1163,7 @@ def main_area() -> None:
                   for rec in store.audit_records(incident_id=i["incident_id"]):
                       if rec["record_type"] == "detection":
                           items.append(("d", rec["timestamp"], f"Détection, playbook {i['playbook']} déclenché"))
-                      elif rec["record_type"] == "detection_update":
+                      elif rec["record_type"] in ("detection_update", "playbook_update"):
                           items.append(("d", rec["timestamp"], rec["comment"]))
                       elif rec["record_type"] == "human_decision":
                           items.append(("h", rec["timestamp"], f"Décision « {rec['decision']} » de {rec['human_operator_id']}"))
@@ -1105,18 +1199,23 @@ def main_area() -> None:
                       f'<dt>Confiance</dt><dd>{i["confidence"]:.2f}</dd>'
                       + (f'<dt>Décision</dt><dd>{esc(i["decision"])} par {esc(i["decided_by"])} : '
                          f'{esc(i["decision_comment"])}</dd>' if i["decided_by"] else "")
+                      + "".join(f'<dt>Ticket</dt><dd>{esc(t["ticket_id"])} ({esc(t["priority"])}) pour {esc(t["assignee"])}</dd>'
+                                for t in store.tickets() if t["incident_id"] == i["incident_id"])
+                      + "".join(f'<dt>Notification</dt><dd>{esc(n["recipient"])} · {esc(short_ts(n["created_at"]))}</dd>'
+                                for n in store.notifications(i["incident_id"]))
                       + '</dl></div><p class="ct-src">Toutes les actions sont simulées : rien n\'est exécuté hors du '
                       'laboratoire.</p></div>', unsafe_allow_html=True)
                   if i["status"] == PENDING:
                       with st.container(key="decision", border=False):
+                          held = [st_ for st_ in pb.get("steps", []) if st_["requires_human"]]
+                          locked = ("La quarantaine reste verrouillée" if held and all(x["action"] == "quarantine" for x in held)
+                                    else "L'alerte est affichée ; les étapes soumises à validation restent verrouillées")
                           st.markdown('<div class="hx-card hx-dec" style="margin-bottom:6px"><h4>Votre décision</h4>'
-                                      '<p class="s">La quarantaine reste verrouillée jusqu\'à votre décision, signée et '
+                                      f'<p class="s">{esc(locked)} jusqu\'à votre décision, signée et '
                                       'scellée dans le journal d\'audit.</p></div>', unsafe_allow_html=True)
+                          labels = agent.playbooks.decisions(i["playbook"])
                           with st.form(f"decide-{i['incident_id']}"):
-                              decision = st.radio("Votre décision", ["approve", "reject", "escalate"], horizontal=True,
-                                                  format_func={"approve": "Mettre en quarantaine",
-                                                               "reject": "Rejeter, faux positif",
-                                                               "escalate": "Escalader au responsable SOC"}.get)
+                              decision = st.radio("Votre décision", list(labels), horizontal=True, format_func=labels.get)
                               comment = st.text_area("Justification", placeholder="Ce qui motive votre décision (obligatoire)")
                               if st.form_submit_button("Enregistrer la décision", use_container_width=True):
                                   try:
@@ -1247,9 +1346,18 @@ def main_area() -> None:
               if not st.session_state["analyst"].strip():
                   st.error("Connectez-vous dans la barre latérale (section Analyste).")
               else:
-                  res = agent.retrain(st.session_state["analyst"])
-                  st.toast(f"Modèle réentraîné : v{res['from_version']} → v{res['to_version']}.")
-                  st.rerun()
+                  try:
+                      with st.spinner("Réentraînement, puis comparaison des deux versions sur la journée de validation…"):
+                          res = agent.retrain(st.session_state["analyst"])
+                  except RuntimeError as exc:
+                      st.error(str(exc))
+                  else:
+                      if res["promoted"]:
+                          st.toast(f"Modèle v{res['to_version']} promu (remplace v{res['from_version']}).")
+                      else:
+                          st.toast(f"Modèle v{res['to_version']} rejeté : v{res['kept_version']} reste en service.")
+                      st.session_state["last_promotion"] = res
+                      st.rerun()
           test_path = Path(cfg["paths"]["data_dir"]) / "test_day.jsonl"
           if c2.button("Mesurer le modèle actuel", disabled=agent.detector is None or not test_path.exists(),
                        use_container_width=True, help="Rejoue la journée de test, jamais utilisée pour apprendre."):
@@ -1258,6 +1366,11 @@ def main_area() -> None:
               store.add_evaluation("mesure depuis le tableau de bord", m["model_version"], m)
               st.rerun()
 
+          lp = st.session_state.get("last_promotion")
+          if lp:
+              st.markdown(f'<div class="{"ct-ok" if lp["promoted"] else "ct-human"}">Dernier réentraînement : '
+                          f'v{lp["to_version"]} {"promu" if lp["promoted"] else "rejeté, v" + str(lp["kept_version"]) + " reste en service"}. '
+                          f'{esc(lp["reason"])}</div>', unsafe_allow_html=True)
           evals = store.evaluations()
           if evals:
               with st.expander("Historique des mesures"):
@@ -1273,14 +1386,20 @@ def main_area() -> None:
               with st.expander("Versions du modèle"):
                   reg = json.loads(registry.read_text(encoding="utf-8"))
                   table([{"v": f"v{r['version']}", "algo": r.get("algorithm", ""), "at": short_ts(r["trained_at"]),
+                          "status": r.get("status", "promu"), "why": (r.get("promotion") or {}).get("reason", ""),
                           "fb": sum(r["feedback_normals"].values()), "fn": sum(r["feedback_attacks"].values())}
                          for r in reversed(reg)],
-                        [("v", "Version"), ("algo", "Algorithme"), ("at", "Entraîné le"),
-                         ("fb", "Exemples normaux ajoutés"), ("fn", "Exemples d'attaque")], num={"fb", "fn"})
+                        [("v", "Version"), ("status", "Promotion"), ("algo", "Algorithme"), ("at", "Entraîné le"),
+                         ("fb", "Exemples normaux ajoutés"), ("fn", "Exemples d'attaque"), ("why", "Décision")],
+                        num={"fb", "fn"})
           report = Path(cfg["paths"]["reports_dir"]) / "adaptation_report.md"
           if report.exists():
               with st.expander("Rapport de mesures avant / après"):
                   st.markdown(report.read_text(encoding="utf-8"))
+          novel = Path(cfg["paths"]["reports_dir"]) / "adaptation_nouvelles_attaques.md"
+          if novel.exists():
+              with st.expander("Rapport avant / après, nouvelles attaques jamais vues (P4)"):
+                  st.markdown(novel.read_text(encoding="utf-8"))
 
       # ================================================================ Audit
       else:
@@ -1289,8 +1408,10 @@ def main_area() -> None:
                   "précédent : la moindre modification casse la chaîne.")
           f1, f2 = st.columns([1, 1])
           types = {"Tous les types": None, "Détections": "detection", "Mises à jour d'incident": "detection_update",
+                   "Changements de playbook": "playbook_update",
                    "Décisions humaines": "human_decision", "Retours analyste": "feedback", "Réentraînements": "retrain",
-                   "Connexions": "login"}
+                   "Injections d'attaque": "injection", "Actions réelles": "real_action",
+                   "Annulations d'action": "real_rollback", "Connexions": "login"}
           rtype = f1.selectbox("Type d'entrée", list(types))
           inc = f2.text_input("Incident", placeholder="ex. INC-5BC1DA8F12 (facultatif)")
           records = store.audit_records(types[rtype], inc.strip() or None)
@@ -1323,9 +1444,11 @@ def main_area() -> None:
               else:
                   st.markdown('<div class="ct-bad">Altération détectée :<br>' + "<br>".join(esc(p) for p in res["problems"][:8])
                               + "</div>", unsafe_allow_html=True)
-          kinds = {"detection": "Détection", "detection_update": "Mise à jour", "human_decision": "Décision humaine",
+          kinds = {"detection": "Détection", "detection_update": "Mise à jour", "playbook_update": "Playbook",
+                   "human_decision": "Décision humaine",
                    "feedback": "Retour analyste", "retrain": "Réentraînement",
-                   "login": "Connexion"}
+                   "injection": "Injection (labo)", "real_action": "Action réelle",
+                   "real_rollback": "Annulation d'action", "login": "Connexion"}
           table([{"seq": r["seq"], "ts": short_ts(r["timestamp"]), "type": kinds.get(r["record_type"], r["record_type"]),
                   "inc": r["incident_id"] or "–", "what": r["action_taken"] or r["comment"] or "",
                   "op": r["human_operator_id"] or "agent", "hash": f'<span class="ct-mono">{r["hash"][:12]}…</span>'}

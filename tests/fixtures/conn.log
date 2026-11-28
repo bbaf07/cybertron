@@ -1,0 +1,12 @@
+#separator \x09
+#set_separator	,
+#empty_field	(empty)
+#unset_field	-
+#path	conn
+#fields	ts	uid	id.orig_h	id.orig_p	id.resp_h	id.resp_p	proto	service	duration	orig_bytes	resp_bytes	conn_state
+#types	time	string	addr	port	addr	port	enum	string	interval	count	count	string
+1763197200.123456	Cabc1	10.10.10.66	51000	10.10.10.20	22	tcp	ssh	1.2	2048	4096	SF
+1763197201.000000	Cabc2	10.10.10.66	51001	10.10.10.20	80	tcp	-	-	-	-	S0
+1763197202.5	Cabc3	10.10.10.20	52000	10.10.10.66	443	tcp	ssl	3.0	15000000	300	SF
+ligne	cassee
+#close	2026-11-15-10-00-00

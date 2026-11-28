@@ -2,14 +2,20 @@
 
 Commandes :
   simulate      génère les journaux simulés du laboratoire (data/*.jsonl)
-  train         entraîne les modèles d'anomalies sur la base normale
+  train         entraîne les modèles d'anomalies sur la base normale (--depuis-reels : journaux réels)
   evaluate      mesure rappel, faux positifs, précision et temps de réponse
   adapt         boucle d'adaptation : retours analyste, réentraînement, mesures avant / après
   run           rejoue un flux dans l'agent (base persistante, utilisée par le tableau de bord)
   verify-audit  vérifie l'intégrité du journal d'audit (chaîne SHA-256)
+  bench         mesure le débit, le temps d'entraînement et la mémoire (P5, P9, P10)
+  bilan         écrit le rapport avant / après (F17) dans docs/rapports (Markdown, HTML, JSON)
+  inject        injecte une attaque simulée (scénario de config/scenarios.yaml ou fichier JSONL)
+  ecouter       connecteur de journaux réels (auth.log, Zeek conn.log, rsyslog) : analyse ou collecte
+  actions       liste les actions réelles (mode real) : blocages, verrouillages, annulations
+  annuler       annule une action réelle (déblocage d'IP, déverrouillage de compte)
   report        génère le rapport post-incident Markdown d'un incident
   reset         efface la base, le journal d'audit, les modèles et les rapports
-  demo          enchaîne simulate, train, evaluate et adapt
+  demo          enchaîne simulate, train, evaluate, adapt (attaques connues) et adapt --scenario nouvelles
 """
 
 from __future__ import annotations
@@ -56,6 +62,8 @@ def cmd_simulate(cfg, args) -> int:
 
 
 def cmd_train(cfg, args) -> int:
+    if getattr(args, "depuis_reels", False):
+        return cmd_train_real(cfg, args)
     stats = ParseStats()
     events = read_jsonl(Path(cfg["paths"]["data_dir"]) / "train_normal.jsonl", stats)
     detector = train(cfg, events)
@@ -64,6 +72,124 @@ def cmd_train(cfg, args) -> int:
     for source, model in detector.models.items():
         print(f"  {source:<10} {model.n_samples:>6} échantillons, seuil {model.threshold:.4f}")
     return 0
+
+
+def _real_normal_path(cfg, args=None) -> Path:
+    if args is not None and getattr(args, "fichier", None):
+        return Path(args.fichier)
+    return Path(cfg["paths"].get("real_normal") or Path(cfg["paths"]["data_dir"]) / "reels_normaux.jsonl")
+
+
+def cmd_train_real(cfg, args) -> int:
+    from .pipeline import train_from_real
+    path = _real_normal_path(cfg, args)
+    if not path.exists():
+        print(f"Aucun journal réel collecté ({path}) : lancez `python -m cybertron ecouter --collecter`.")
+        return 1
+    stats = ParseStats()
+    real = read_jsonl(path, stats)
+    validation = read_jsonl(args.validation) if args.validation else None
+    store = Store(cfg["paths"]["database"], cfg["paths"]["audit_jsonl"])
+    try:
+        r = train_from_real(cfg, real, args.operateur, store, include_simulated=not args.reels_seulement,
+                            validation_events=validation)
+    except RuntimeError as exc:
+        print(exc)
+        return 1
+    src = ", ".join(f"{k} {v}" for k, v in r["real_by_source"].items())
+    print(f"Journaux réels normaux : {r['real_events']} ({src}), {stats.rejected} ligne(s) rejetée(s) ; "
+          f"base simulée gardée : {r['simulated_events']} événements.")
+    if r["sources_without_model"]:
+        print(f"Attention : aucune donnée pour {', '.join(r['sources_without_model'])} (pas de modèle pour cette source).")
+    print(f"Promotion conditionnelle : {r['reason']}")
+    print(f"Modèle en service : v{r['kept_version']} (candidate v{r['candidate_version']}).")
+    return 0
+
+
+def cmd_listen(cfg, args) -> int:
+    from .connector import ConnectorError, RealLogConnector, records_to_jsonl
+    try:
+        conn = RealLogConnector(cfg, from_start=False if args.depuis_fin else None)
+    except ConnectorError as exc:
+        print(exc)
+        return 2
+    if not conn.enabled:
+        print("Connecteur désactivé : mettez connector.enabled à true dans config/settings.yaml.")
+        return 1
+    if not conn.sources:
+        print("Aucune source active dans connector.sources.")
+        return 1
+    for src in conn.sources:
+        print(f"  source {src.status.name:<10} {src.kind:<9} {src.path}{'' if src.path.exists() else '  (absent pour le moment)'}")
+    out = _real_normal_path(cfg)
+    agent = None
+    if not args.collecter:
+        agent = CyberTronAgent(cfg, explain=not args.no_llm)
+        print(f"Réponses : {agent.responder.describe() if agent.responder else 'simulées (response.mode: simulated)'}.")
+        if agent.detector is None:
+            print("Attention : aucun modèle ML, seules les signatures sont actives.")
+    else:
+        print(f"Collecte des journaux normaux (aucune détection) vers {out}.")
+    totals = {"events": 0, "incidents": 0}
+
+    def handle(records):
+        if args.collecter:
+            records_to_jsonl(records, out)
+            totals["events"] += len(records)
+            return
+        events = conn.to_events(records)
+        created = agent.process_stream(events)
+        totals["events"] += len(events)
+        totals["incidents"] += len(created)
+        for inc in created:
+            print(f"  {inc['incident_id']}  {inc['attack_type']:<17} {inc['severity']:<9} {inc['entity']:<16} "
+                  f"{inc['trigger']:<10} {inc['playbook']} -> {inc['status']} : {inc['action_taken']}")
+
+    try:
+        if args.suivre:
+            print("Suivi en continu (Ctrl+C pour arrêter)…")
+            for records in conn.follow(duration=args.duree):
+                handle(records)
+        else:
+            handle(conn.read_all())
+    except KeyboardInterrupt:
+        print("\nArrêt demandé.")
+    st = conn.status()
+    ign = sum(s["ignored"] for s in st["sources"])
+    rej = sum(s["rejected"] for s in st["sources"])
+    what = "collecté(s)" if args.collecter else f"analysé(s), {totals['incidents']} incident(s) ouvert(s)"
+    print(f"{totals['events']} événement(s) {what} ; {ign} ligne(s) sans rapport ignorée(s), {rej} rejetée(s).")
+    return 0
+
+
+def cmd_actions(cfg, args) -> int:
+    from .response import ResponseExecutor
+    store = Store(cfg["paths"]["database"], cfg["paths"]["audit_jsonl"])
+    print(f"Mode de réponse : {ResponseExecutor(cfg, store).describe()}.")
+    rows = store.real_actions()
+    if not rows:
+        print("Aucune action réelle enregistrée.")
+    for a in rows:
+        print(f"  {a['action_id']}  {a['created_at'][:19]}  {a['kind']:<12} {a['target']:<16} {a['host']:<12} "
+              f"{a['status']:<11} {a['incident_id'] or '-'}")
+        if args.details:
+            print(f"      commande : {' '.join(a['command'] or [])}")
+            print(f"      annulation : {' && '.join(' '.join(c) for c in a['rollback'] or [])}")
+    return 0
+
+
+def cmd_rollback(cfg, args) -> int:
+    agent = CyberTronAgent(cfg, explain=False)
+    try:
+        r = agent.rollback_action(args.action_id, args.operateur)
+    except KeyError:
+        print(f"Action inconnue : {args.action_id}")
+        return 2
+    except ValueError as exc:
+        print(exc)
+        return 2
+    print(r["text"])
+    return 0 if r["ok"] else 1
 
 
 def cmd_evaluate(cfg, args) -> int:
@@ -79,13 +205,20 @@ def cmd_evaluate(cfg, args) -> int:
 
 
 def cmd_adapt(cfg, args) -> int:
+    from .pipeline import SCENARIOS
     store = Store(cfg["paths"]["database"], cfg["paths"]["audit_jsonl"])
-    report = run_adaptation(cfg, store)
-    _print_metrics("Avant réentraînement", report["before"])
-    _print_metrics("Après réentraînement", report["after"])
-    print(f"\nGain de précision : {report['precision_gain_points']:+} points "
-          f"(cible : +{cfg['sla']['target_adaptation_gain_points']}).")
-    print(f"Rapport : {Path(cfg['paths']['reports_dir']) / 'adaptation_report.md'}")
+    scenario = getattr(args, "scenario", "connues")
+    report = run_adaptation(cfg, store, scenario)
+    title = " - nouvelles attaques" if scenario == "nouvelles" else ""
+    _print_metrics("Avant réentraînement" + title, report["before"])
+    _print_metrics("Après réentraînement" + title, report["after"])
+    p = report["promotion"]
+    print(f"\nPromotion conditionnelle : {p['reason']}")
+    print(f"Modèle en service : v{p['kept_version']} (candidate v{p['candidate_version']}).")
+    print(f"Gain de détection (rappel) : {report['recall_gain_points']:+} points, précision "
+          f"{report['precision_gain_points']:+} points, F1 {report['f1_gain_points']:+} points "
+          f"(cible P4 : +{cfg['sla']['target_adaptation_gain_points']} points de détection).")
+    print(f"Rapport : {Path(cfg['paths']['reports_dir']) / (SCENARIOS[scenario]['report'] + '.md')}")
     return 0
 
 
@@ -100,7 +233,8 @@ def cmd_run(cfg, args) -> int:
     print(f"{s['parsed']} événements traités ({s['rejected_lines']} lignes rejetées), "
           f"{len(created)} incidents ouverts, temps de réponse moyen {s['latency_ms_mean']} ms.")
     pending = [i for i in created if i["status"] == "PENDING_HUMAN_VALIDATION"]
-    print(f"{len(pending)} quarantaine(s) en attente de validation dans le tableau de bord.")
+    print(f"{len(pending)} action(s) en attente de validation humaine dans le tableau de bord "
+          "(quarantaines et escalades).")
     return 0
 
 
@@ -137,11 +271,13 @@ def cmd_reset(cfg, args) -> int:
 
 def cmd_demo(cfg, args) -> int:
     args.attacks = 8
-    print("1/4 Simulation des journaux"); cmd_simulate(cfg, args)
-    print("\n2/4 Entraînement"); cmd_train(cfg, args)
+    print("1/5 Simulation des journaux"); cmd_simulate(cfg, args)
+    print("\n2/5 Entraînement"); cmd_train(cfg, args)
     args.dataset = "test_day.jsonl"
-    print("\n3/4 Évaluation"); cmd_evaluate(cfg, args)
-    print("\n4/4 Adaptation"); return cmd_adapt(cfg, args)
+    print("\n3/5 Évaluation"); cmd_evaluate(cfg, args)
+    print("\n4/5 Adaptation (attaques connues)"); args.scenario = "connues"; cmd_adapt(cfg, args)
+    print("\n5/5 Adaptation (nouvelles attaques jamais vues)"); args.scenario = "nouvelles"
+    return cmd_adapt(cfg, args)
 
 
 def cmd_add_analyst(cfg, args) -> int:
@@ -177,6 +313,72 @@ def cmd_remove_analyst(cfg, args) -> int:
     return 0 if ok else 1
 
 
+def cmd_bench(cfg, args) -> int:
+    from .bench import run_bench
+    r = run_bench(cfg)
+    t, m = r["training"], r["memory"]
+    print(f"Entraînement (P9, cible ≤ 300 s) : {t['fit_seconds']} s sur {t['events']} événements "
+          f"(+ {t['load_seconds']} s de lecture).")
+    for name, x in r["throughput"].items():
+        print(f"Débit (P5, cible ≥ 200 év./s) sur {name} : {x['events_per_second']} év./s "
+              f"({x['events']} événements en {x['seconds']} s, {x['incidents']} incidents)")
+    print(f"Débit global : {r['throughput_overall_events_per_second']} év./s")
+    rss = f", pic du processus {m['process_peak_rss_mb']} Mo" if m["process_peak_rss_mb"] else ""
+    print(f"Mémoire (P10, cible ≤ 2 Go hors LLM) : pic Python {m['tracemalloc_peak_mb']} Mo{rss}.")
+    print(f"Résultats : {Path(cfg['paths']['reports_dir']) / 'bench.json'}")
+    return 0
+
+
+def cmd_bilan(cfg, args) -> int:
+    from .bilan import build
+    build(cfg, worlds=args.mondes, out_dir=args.out)
+    out = Path(args.out) if args.out else Path(__file__).resolve().parent.parent / "docs" / "rapports"
+    print(f"Rapport F17 : {out / 'rapport_avant_apres.md'} (et .html, .json)")
+    return 0
+
+
+def cmd_inject(cfg, args) -> int:
+    from .injection import ScenarioError, inject, scenarios_from_config
+    try:
+        book = scenarios_from_config(cfg)
+        if args.liste or not (args.scenario or args.fichier):
+            print("Scénarios disponibles (config/scenarios.yaml) :")
+            for name, sc in book.scenarios.items():
+                print(f"  {name:<22} {sc['label']} [{sc['attack_type']}, {sc['params']['count']} événements]")
+            print("\nExemple : python -m cybertron inject force-brute-rapide --ip 198.51.100.77 --intensite 2")
+            return 0
+        if args.fichier:
+            path = Path(args.fichier)
+            if not path.exists():
+                print(f"Fichier introuvable : {path}")
+                return 2
+            lines, origin = path.read_text(encoding="utf-8").splitlines(), f"fichier {path.name}"
+        else:
+            events = book.generate(args.scenario, ip=args.ip, user=args.user, intensity=args.intensite, seed=args.graine)
+            lines, origin = [json.dumps(e, ensure_ascii=False) for e in events], f"scénario {args.scenario}"
+    except ScenarioError as exc:
+        print(f"Refusé : {exc}")
+        return 2
+    if args.sortie:
+        Path(args.sortie).write_text("\n".join(lines) + "\n", encoding="utf-8")
+        print(f"{len(lines)} événement(s) écrits dans {args.sortie} (rien n'a été injecté).")
+        return 0
+    agent = CyberTronAgent(cfg, explain=not args.no_llm)
+    if agent.detector is None:
+        print("Attention : aucun modèle ML (lancez `python -m cybertron demo`), seules les signatures sont actives.")
+    r = inject(agent, lines, operator=args.operateur, origin=origin)
+    for refused in r["refused"]:
+        print(f"  ligne refusée, {refused}")
+    print(f"Injection « {origin} » : {r['lines']} événement(s) envoyés à l'agent, {r['invalid']} ligne(s) invalide(s), "
+          f"{len(r['refused'])} refusée(s), {len(r['incidents'])} incident(s) ouvert(s).")
+    for inc in filter(None, map(agent.store.get_incident, dict.fromkeys(r["incidents"]))):
+            print(f"  {inc['incident_id']}  {inc['attack_type']:<17} {inc['severity']:<9} {inc['entity']:<16} "
+                  f"{inc['trigger']:<10} {inc['playbook']} -> {inc['status']}")
+    if r["incidents"]:
+        print("Détails et décisions dans le tableau de bord (streamlit run dashboard/app.py).")
+    return 0
+
+
 def cmd_validate(cfg, args) -> int:
     from .validation import run_validation
     print(f"Validation croisée : {args.selection} mondes de sélection, {args.holdout} mondes de contrôle "
@@ -202,12 +404,46 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--config", help="fichier de configuration (défaut : config/settings.yaml)")
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("simulate"); p.add_argument("--attacks", type=int, default=8, help="scénarios par type")
-    sub.add_parser("train")
+    p = sub.add_parser("train", help="entraîne le modèle (base simulée, ou --depuis-reels)")
+    p.add_argument("--depuis-reels", action="store_true",
+                   help="entraîner sur les journaux réels normaux collectés (ecouter --collecter)")
+    p.add_argument("--fichier", help="fichier JSONL de journaux réels (défaut : data/reels_normaux.jsonl)")
+    p.add_argument("--reels-seulement", action="store_true", help="ne pas garder la base normale simulée")
+    p.add_argument("--validation", help="journée de validation pour la promotion (défaut : data/validation_day.jsonl)")
+    p.add_argument("--operateur", default="cli", help="nom inscrit dans le journal d'audit")
     p = sub.add_parser("evaluate"); p.add_argument("--dataset", default="test_day.jsonl")
-    sub.add_parser("adapt")
+    p = sub.add_parser("adapt", help="boucle d'adaptation avec promotion conditionnelle")
+    p.add_argument("--scenario", choices=["connues", "nouvelles"], default="connues",
+                   help="attaques connues (défaut) ou nouvelles variantes jamais vues (mesure P4)")
     p = sub.add_parser("run"); p.add_argument("--dataset", default="live_stream.jsonl")
     p.add_argument("--no-llm", action="store_true", help="utiliser seulement les modèles de phrases")
     sub.add_parser("verify-audit")
+    sub.add_parser("bench", help="débit (P5), temps d'entraînement (P9) et mémoire (P10)")
+    p = sub.add_parser("bilan", help="rapport avant / après F17 dans docs/rapports (après demo et bench)")
+    p.add_argument("--mondes", type=int, default=5, help="mondes indépendants pour la robustesse (0 : aucun)")
+    p.add_argument("--out", help="dossier de sortie (défaut : docs/rapports)")
+    p = sub.add_parser("inject", help="injecter une attaque simulée dans l'agent (laboratoire uniquement)")
+    p.add_argument("scenario", nargs="?", help="nom du scénario (voir --liste)")
+    p.add_argument("--ip", help="IP source (plages de documentation RFC 5737 ou réseau du labo 10.0.0.0/8)")
+    p.add_argument("--user", help="compte visé ou utilisé")
+    p.add_argument("--intensite", type=float, default=1.0, help="multiplie le nombre d'événements (0,1 à 10)")
+    p.add_argument("--fichier", help="fichier JSONL d'événements personnalisés à injecter")
+    p.add_argument("--liste", action="store_true", help="afficher les scénarios disponibles")
+    p.add_argument("--sortie", help="écrire les événements générés dans ce fichier au lieu de les injecter")
+    p.add_argument("--graine", type=int, help="graine aléatoire (injection reproductible)")
+    p.add_argument("--operateur", default="cli", help="nom inscrit dans le journal d'audit")
+    p.add_argument("--no-llm", action="store_true", help="utiliser seulement les modèles de phrases")
+    p = sub.add_parser("ecouter", help="connecteur de journaux réels (auth.log, Zeek conn.log, rsyslog)")
+    p.add_argument("--suivre", action="store_true", help="suivre les fichiers en continu (comme tail -F)")
+    p.add_argument("--duree", type=float, help="durée maximale du suivi, en secondes")
+    p.add_argument("--depuis-fin", action="store_true", help="ignorer les lignes déjà présentes dans les fichiers")
+    p.add_argument("--collecter", action="store_true",
+                   help="collecter des journaux normaux pour l'apprentissage (aucune détection)")
+    p.add_argument("--no-llm", action="store_true", help="utiliser seulement les modèles de phrases")
+    p = sub.add_parser("actions", help="actions réelles (mode real) et leur statut")
+    p.add_argument("--details", action="store_true", help="afficher les commandes et leur annulation")
+    p = sub.add_parser("annuler", help="annuler une action réelle (déblocage, déverrouillage)")
+    p.add_argument("action_id"); p.add_argument("--operateur", required=True, help="nom inscrit dans l'audit")
     p = sub.add_parser("report"); p.add_argument("incident_id")
     p = sub.add_parser("reset"); p.add_argument("--yes", action="store_true")
     sub.add_parser("demo")
@@ -224,7 +460,8 @@ def main(argv: list[str] | None = None) -> int:
     cfg = load_config(args.config)
     handlers = {"simulate": cmd_simulate, "train": cmd_train, "evaluate": cmd_evaluate, "adapt": cmd_adapt,
                 "run": cmd_run, "verify-audit": cmd_verify, "report": cmd_report, "reset": cmd_reset,
-                "demo": cmd_demo, "validate": cmd_validate,
+                "demo": cmd_demo, "validate": cmd_validate, "bench": cmd_bench, "bilan": cmd_bilan, "inject": cmd_inject,
+                "ecouter": cmd_listen, "actions": cmd_actions, "annuler": cmd_rollback,
                 "add-analyst": cmd_add_analyst, "list-analysts": cmd_list_analysts, "remove-analyst": cmd_remove_analyst}
     return handlers[args.command](cfg, args)
 

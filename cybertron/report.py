@@ -56,7 +56,7 @@ def incident_report(store: Store, incident_id: str) -> str:
     initial = next((r["action_taken"] for r in audit if r["record_type"] == "detection"), inc["action_taken"])
     lines.append(f"- {inc['detected_at']} : détection et déclenchement du playbook ({initial})")
     for rec in audit:
-        if rec["record_type"] == "detection_update":
+        if rec["record_type"] in ("detection_update", "playbook_update"):
             lines.append(f"- {rec['timestamp']} : {rec['comment']}")
         if rec["record_type"] == "human_decision":
             lines.append(f"- {rec['timestamp']} : décision humaine « {rec['decision']} » par "
@@ -74,7 +74,7 @@ def incident_report(store: Store, incident_id: str) -> str:
     elif inc["status"] == PENDING:
         lines.append("- En attente de validation par un analyste.")
     else:
-        lines.append("- Playbook exécuté automatiquement (alerte ou escalade), sans validation requise.")
+        lines.append("- Playbook exécuté automatiquement (alerte et blocage simulé de l'IP), sans validation requise.")
     lines += ["", "## Preuves (journal d'audit scellé SHA-256)", "", "| Horodatage | Type | Hash |", "|---|---|---|"]
     for rec in audit:
         lines.append(f"| {rec['timestamp']} | {rec['record_type']} | `{rec['hash'][:16]}…` |")

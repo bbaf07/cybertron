@@ -4,3 +4,8 @@ __pycache__/
 .pytest_cache/
 # Données générées : se recréent avec `python -m cybertron demo`
 data/
+
+# Livrables générés (zip et patchs)
+patchs/
+CyberTron_G2.4_ameliore.zip
+CyberTron_G2.4_ameliorations.patch

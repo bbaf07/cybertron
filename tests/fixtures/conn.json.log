@@ -1,0 +1,3 @@
+{"ts":1763197300.25,"uid":"Cj1","id.orig_h":"10.10.10.66","id.orig_p":53000,"id.resp_h":"10.10.10.20","id.resp_p":3306,"proto":"tcp","orig_bytes":120,"resp_bytes":0,"conn_state":"REJ"}
+{"ts":"2026-11-15T10:01:41.250Z","uid":"Cj2","id.orig_h":"fd00::66","id.orig_p":53001,"id.resp_h":"fd00::20","id.resp_p":8080,"proto":"tcp","conn_state":"S0"}
+{"ts": 1763197300.25, "uid": "Cj3"

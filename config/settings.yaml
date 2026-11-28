@@ -1,12 +1,20 @@
 # =============================================================================
-# CyberTron (P2027-4) - Configuration du prototype
+# CyberTron (P2027-4) - Configuration
 # Tous les seuils sont réglables ici, sans toucher au code (doc. technique §5.1).
 # =============================================================================
 
 lab:
   # SNF-01 : le logiciel refuse de démarrer si ce mode n'est pas "lab".
-  # Aucune action réelle n'est exécutée : blocages, quarantaines et tickets sont simulés.
+  # Les réponses sont simulées tant que response.mode vaut "simulated" (voir la section response).
   mode: lab
+  # Réseau du laboratoire : seules ces plages peuvent être bloquées (mode réel). Une plage publique est
+  # refusée au démarrage. Par défaut : RFC 1918, boucle locale et plages de documentation RFC 5737.
+  # Exemple pour 3 VM sur un réseau isolé : networks: [10.10.10.0/24]
+  # networks: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24]
+  # Réseau « interne » pour la variable dst_is_external (défaut : RFC 1918). Dans un labo réel tout en
+  # adresses privées, mettre seulement le sous-réseau des machines protégées, pour que l'envoi vers la
+  # machine de l'attaquant compte comme une sortie (R-TR-01).
+  # internal_networks: [10.10.10.0/25]
   # Hôtes autorisés pour le LLM local (SNF-03 : 100 % hors ligne).
   allowed_llm_hosts: [localhost, 127.0.0.1, ollama]
 
@@ -16,6 +24,10 @@ paths:
   audit_jsonl: data/audit_log.jsonl
   models_dir: data/models
   reports_dir: data/reports
+  playbooks: config/playbooks.yaml   # playbooks et table de décision (modifiables sans toucher au code)
+  scenarios: config/scenarios.yaml   # attaques injectables à la demande (python -m cybertron inject)
+  real_normal: data/reels_normaux.jsonl           # journaux réels normaux collectés (train --depuis-reels)
+  connector_status: data/connector_status.json    # état du connecteur, lu par le tableau de bord
 
 # -----------------------------------------------------------------------------
 # Module 1 : signatures déterministes
@@ -27,6 +39,30 @@ signatures:
   R-BF-02:            # Succès juste après une série d'échecs (5 min)
     enabled: true
     min_failures_before_success: 3
+  # --- Abus de privilèges (en plus du One-Class SVM) ---
+  R-PA-01:            # Élévation root hors heures ouvrées par un compte non autorisé
+    enabled: true
+    required_level: root
+    # Comptes dont les tâches planifiées tournent la nuit (ex. sauvegarde) : la règle les ignore,
+    # le ML continue de les surveiller.
+    authorized_off_hours_accounts: [svc_backup]
+  R-PA-02:            # Ajout à un groupe admin, compte UID 0, modification des sudoers (accordé ou non)
+    enabled: true
+    patterns:
+      - 'usermod\s+.*-a?G\s+\S*\b(sudo|wheel|admin|root)\b'
+      - 'useradd\s+.*-u\s*0\b'
+      - '\bvisudo\b'
+      - '/etc/sudoers'
+  R-PA-03:            # Commandes à privilèges refusées à répétition (1 h, par utilisateur)
+    enabled: true
+    denied_cmds_per_hour: 3
+  # --- Trafic anormal (en plus du One-Class SVM) ---
+  R-TR-01:            # Volume sortant vers l'extérieur au-dessus d'un seuil (1 min, par IP source)
+    enabled: true
+    bytes_out_per_min: 10000000      # 10 Mo/min ; activité normale du labo : moins de 0,3 Mo/min
+  R-TR-02:            # Balayage de ports : beaucoup de ports de destination distincts en 60 s
+    enabled: true
+    distinct_dst_ports_60s: 20       # activité normale du labo : 3 ports au plus
 
 # -----------------------------------------------------------------------------
 # Module 2 : détection d'anomalies (appris uniquement sur le comportement normal)
@@ -44,6 +80,13 @@ ml:
     auth: 0.01             # frontière très lisse : peu de valeurs distinctes en connexion
     privilege: scale
     network: scale
+  # Mémoire des attaques manquées signalées par l'analyste (boucle d'adaptation) : rayon d'un exemple =
+  # radius_factor × distance au normal connu le plus proche, borné ; sous min_radius, l'exemple est ignoré.
+  attack_memory:
+    enabled: true
+    radius_factor: 0.5
+    min_radius: 0.2
+    max_radius: 1.5
   n_estimators: 200        # Isolation Forest
   if_quantile: 0.005       # Isolation Forest : quantile des scores d'apprentissage
   random_state: 42
@@ -78,3 +121,48 @@ sla:
 business_hours:
   start: 7
   end: 19
+
+# -----------------------------------------------------------------------------
+# Connecteur de journaux réels (python -m cybertron ecouter)
+# Formats : auth.log (sshd, sudo, su), lignes reçues par rsyslog, conn.log de Zeek (TSV ou JSON).
+# -----------------------------------------------------------------------------
+connector:
+  enabled: false            # true pour les tests réels
+  from_start: true          # lire les fichiers depuis le début (false : seulement les nouvelles lignes)
+  poll_seconds: 1           # fréquence de lecture en mode suivi (--suivre)
+  timezone: null            # fuseau des horodatages syslog sans fuseau (null : celui de la machine)
+  year: null                # année des lignes syslog classiques (null : année en cours)
+  sources:
+    auth:
+      type: auth_log
+      path: /var/log/auth.log            # Debian/Ubuntu (RHEL : /var/log/secure)
+      enabled: true
+    distant:
+      type: syslog                       # journaux de la machine protégée reçus par rsyslog
+      path: /var/log/cybertron/distant.log
+      enabled: false
+    zeek:
+      type: zeek_conn
+      path: /opt/zeek/logs/current/conn.log
+      enabled: false
+
+# -----------------------------------------------------------------------------
+# Réponses : simulées (défaut) ou réelles (pare-feu, verrouillage de compte)
+# La validation humaine des playbooks reste la même : une étape requires_human n'est exécutée
+# qu'après la décision signée d'un analyste.
+# -----------------------------------------------------------------------------
+response:
+  mode: simulated           # simulated | real
+  dry_run: true             # mode réel : construire et journaliser les commandes sans les exécuter
+  timeout_seconds: 10       # délai maximal de chaque commande
+  firewall: auto            # auto (nftables si présent, sinon iptables) | nftables | iptables
+  sudo: false               # préfixer les commandes par « sudo -n » (compte non root)
+  lock_expire: true         # verrouillage : usermod -L et expiration du compte (bloque aussi les clés SSH)
+  target:
+    host: local             # local (machine de CyberTron) ou IP de la machine protégée (SSH)
+    user: ""                # compte SSH sur la machine protégée
+    key_path: ""            # clé SSH dédiée (jamais de mot de passe dans ce fichier)
+    port: 22
+  whitelist:
+    ips: []                 # jamais bloquées : IP de CyberTron, de l'administrateur du labo, passerelle…
+    users: [root]           # jamais verrouillés

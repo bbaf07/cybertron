@@ -81,7 +81,8 @@ def metrics_by_source(cfg: dict, detector, events: list[LogEvent]) -> dict[str, 
     from .agent import CyberTronAgent
     from .store import Store
 
-    agent = CyberTronAgent(cfg, store=Store(":memory:"), detector=detector, explain=False)
+    agent = CyberTronAgent(cfg, store=Store(":memory:"), detector=detector, explain=False,
+                           real_responses=False)
     agent.process_stream(events)
     scenarios = {e.truth["scenario_id"]: e.truth["label"] for e in events if e.truth.get("label", "normal") != "normal"}
     detected, false_inc, incidents = set(), defaultdict(int), defaultdict(int)

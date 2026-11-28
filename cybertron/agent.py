@@ -3,10 +3,10 @@
 Chaîne pour chaque événement ingéré :
   1. parsing / normalisation (lignes invalides ignorées et comptées) ;
   2. variables sur fenêtres glissantes ;
-  3. détection hybride : signatures (prioritaires) puis Isolation Forest ;
+  3. détection hybride : signatures (prioritaires) puis One-Class SVM et mémoire d'attaques ;
   4. regroupement en incident (une alerte par type d'attaque et par entité) ;
-  5. choix du playbook dans la table de décision, puis déclenchement (quarantaine verrouillée en
-     PENDING_HUMAN_VALIDATION) ;
+  5. choix du playbook dans la table de décision, puis déclenchement (quarantaine et escalade
+     verrouillées en PENDING_HUMAN_VALIDATION ; l'alerte, elle, est immédiate) ;
   6. explication (LLM local ou modèles de phrases) dans le budget de temps restant ;
   7. inscription dans le journal d'audit scellé.
 """
@@ -16,14 +16,15 @@ from __future__ import annotations
 import logging
 import time
 import uuid
+from pathlib import Path
 from typing import Iterable
 
 from .config import load_config
 from .explainer import Explainer, build_payload
-from .features import ML_FEATURES, FeatureEngine, vector
+from .features import ML_FEATURES, FeatureEngine, engine_from_config, vector
 from .ml import AnomalyDetector
 from .parser import LogEvent, ParseStats, parse_lines
-from .playbooks import PENDING, SEVERITIES, PlaybookRunner, select_playbook, severity
+from .playbooks import AUTO_EXECUTED, PENDING, SEVERITIES, PlaybookRunner, book_from_config, severity
 from .signatures import Detection, SignatureEngine
 from .store import Store, utc_now
 
@@ -33,19 +34,25 @@ SEVERITY_RANK = {s: i for i, s in enumerate(SEVERITIES)}  # 0 = Critique
 
 class CyberTronAgent:
     def __init__(self, cfg: dict | None = None, store: Store | None = None,
-                 detector: AnomalyDetector | None = None, explain: bool = True):
+                 detector: AnomalyDetector | None = None, explain: bool = True, real_responses: bool = True):
+        """``real_responses=False`` : réponses toujours simulées, quel que soit ``response.mode`` (mesures,
+        évaluations, validation croisée : on ne touche jamais au pare-feu pendant un calcul)."""
         self.cfg = cfg or load_config()
         paths = self.cfg["paths"]
         self.store = store or Store(paths["database"], paths["audit_jsonl"])
-        bh = self.cfg.get("business_hours", {})
-        self.features = FeatureEngine(bh.get("start", 7), bh.get("end", 19))
+        self.features = engine_from_config(self.cfg)
         self.signatures = SignatureEngine(self.cfg)
         self.detector = detector if detector is not None else AnomalyDetector.load(paths["models_dir"])
         llm_cfg = dict(self.cfg)
         if not explain:
             llm_cfg = {**self.cfg, "llm": {**self.cfg.get("llm", {}), "enabled": False}}
         self.explainer = Explainer(llm_cfg, known_users=self.features.known_users)
-        self.runner = PlaybookRunner(self.store)
+        self.playbooks = book_from_config(self.cfg)
+        self.responder = None
+        if real_responses and (self.cfg.get("response") or {}).get("mode") == "real":
+            from .response import ResponseExecutor
+            self.responder = ResponseExecutor(self.cfg, self.store)
+        self.runner = PlaybookRunner(self.store, self.playbooks, paths.get("reports_dir"), self.responder)
         self.cooldown = float(self.cfg.get("incidents", {}).get("cooldown_seconds", 600))
         self.sla = float(self.cfg.get("sla", {}).get("response_time_seconds", 5))
         self.parse_stats = ParseStats()
@@ -72,12 +79,16 @@ class CyberTronAgent:
         vectors = [vector(e.type, f) for e, f in zip(events, feats)]
 
         scores = [None] * len(events)
+        memory = [False] * len(events)
         if self.detector is not None and self.detector.ready:
             for source in ML_FEATURES:
                 idx = [i for i, e in enumerate(events) if e.type == source]
                 if idx:
-                    for i, s in zip(idx, self.detector.score_batch(source, [vectors[i] for i in idx])):
-                        scores[i] = float(s)
+                    batch = [vectors[i] for i in idx]
+                    hits = self.detector.memory_batch(source, batch) if hasattr(self.detector, "memory_batch") \
+                        else [False] * len(idx)
+                    for i, s, h in zip(idx, self.detector.score_batch(source, batch), hits):
+                        scores[i], memory[i] = float(s), bool(h)
 
         created = []
         for i, event in enumerate(events):
@@ -87,7 +98,7 @@ class CyberTronAgent:
 
             detections: list[Detection] = self.signatures.evaluate(event.type, feats[i])
             if scores[i] is not None:
-                ml_det = self.detector.detection(event.type, feats[i], scores[i])
+                ml_det = self.detector.detection(event.type, feats[i], scores[i], memory[i])
                 if ml_det:
                     detections.append(ml_det)
             if not detections:
@@ -114,13 +125,16 @@ class CyberTronAgent:
             self._maybe_upgrade(opened[0], event, det)
             return None
 
-        pb = select_playbook(det.attack_type)
+        sev = severity(det.attack_type, det.trigger, det.confidence)
+        # Table de décision (config/playbooks.yaml) : règle, détecteur et gravité choisissent le playbook
+        pb = self.playbooks.select(det.attack_type, det.trigger, det.source, sev, det.confidence,
+                                   feats["entity_type"])
         incident = {
             "incident_id": f"INC-{uuid.uuid4().hex[:10].upper()}",
             "detected_at": utc_now(), "updated_at": utc_now(),
             "first_event_ts": event.ts_iso, "last_event_ts": event.ts_iso,
             "attack_type": det.attack_type, "entity_type": feats["entity_type"], "entity": feats["entity"],
-            "severity": severity(det.attack_type, det.trigger, det.confidence),
+            "severity": sev,
             "confidence": det.confidence, "detector": det.source, "trigger": det.trigger,
             "playbook": pb["id"], "action_proposed": f"{pb['name']} : {pb['action']}",
             "key_vars": det.key_vars, "feature_vector": [vec], "ml_source": event.type,
@@ -136,6 +150,7 @@ class CyberTronAgent:
         text, mode, meta = self.explainer.explain(payload, budget_seconds=budget)
         incident.update(explanation=text, explanation_mode=mode)
         self.store.add_incident(incident)
+        self.runner.after_store(incident)
         self._open[key] = (incident["incident_id"], now)
 
         self.store.append_audit(
@@ -147,8 +162,8 @@ class CyberTronAgent:
             explanation=text, explanation_mode=mode, action_proposed=incident["action_proposed"],
             action_taken=action)
         if status == PENDING:
-            log.info("Quarantaine en attente de validation humaine : %s (%s)", incident["entity"],
-                        incident["incident_id"])
+            log.info("%s en attente de validation humaine : %s (%s)", pb["name"], incident["entity"],
+                     incident["incident_id"])
         return incident
 
     def _maybe_upgrade(self, incident_id: str, event: LogEvent, det: Detection) -> None:
@@ -165,14 +180,42 @@ class CyberTronAgent:
         sev = new_sev if graver else inc["severity"]
         detector = "signature" if det.source == "signature" else inc["detector"]
         trigger = inc["trigger"] if det.trigger in inc["trigger"].split(" + ") else f"{inc['trigger']} + {det.trigger}"
+        confidence = max(inc["confidence"], det.confidence)
+        key_vars = {**(inc["key_vars"] or {}), **det.key_vars}
         self.store.update_incident(incident_id, severity=sev, detector=detector, trigger=trigger,
-                                   confidence=max(inc["confidence"], det.confidence),
-                                   key_vars={**(inc["key_vars"] or {}), **det.key_vars})
+                                   confidence=confidence, key_vars=key_vars)
         self.store.append_audit("detection_update", incident_id, raw_log=event.raw,
                                 detection={"detector": det.source, "trigger": det.trigger,
                                            "confidence": det.confidence, "key_vars": det.key_vars,
                                            "severity": sev},
                                 comment=f"incident confirmé par {det.trigger} ; sévérité {inc['severity']} -> {sev}")
+        self._maybe_switch_playbook({**inc, "severity": sev, "detector": detector, "trigger": trigger,
+                                     "confidence": confidence, "key_vars": key_vars}, event)
+
+    def _maybe_switch_playbook(self, inc: dict, event: LogEvent) -> None:
+        """La table de décision est réappliquée quand un incident ouvert change (nouvelle règle, gravité).
+
+        Exemple : un incident ouvert par R-BF-01 (alerte + blocage) reçoit ensuite R-BF-02 (succès après
+        les échecs) : il passe au playbook PB-BF-COMPROMIS, et seules les étapes manquantes (l'escalade
+        vers le responsable SOC) sont exécutées. Rien ne change après une décision humaine."""
+        if inc["status"] not in (AUTO_EXECUTED, PENDING) or inc.get("decided_by"):
+            return
+        pb = self.playbooks.select(inc["attack_type"], inc["trigger"], inc["detector"], inc["severity"],
+                                   inc["confidence"], inc["entity_type"])
+        if pb["id"] == inc["playbook"]:
+            return
+        old = self.playbooks.playbooks.get(inc["playbook"], {"steps": []})
+        already = [s for s in old["steps"] if not s["requires_human"]]
+        status, action = self.runner.trigger(inc, playbook=pb, skip=already)
+        if inc["status"] == PENDING and status != PENDING:
+            status = PENDING                     # une validation déjà demandée reste due
+        taken = f"{inc['action_taken']} ; {action}" if action and action != "aucune action" else inc["action_taken"]
+        self.store.update_incident(inc["incident_id"], playbook=pb["id"], status=status, action_taken=taken,
+                                   action_proposed=f"{pb['name']} : {pb['action']}")
+        self.store.append_audit("playbook_update", inc["incident_id"], raw_log=event.raw,
+                                action_proposed=f"{pb['name']} : {pb['action']}", action_taken=action,
+                                comment=f"playbook {inc['playbook']} -> {pb['id']} (règle {inc['trigger']}, "
+                                        f"gravité {inc['severity']})")
 
     # -------------------------------------------------- supervision humaine
     def human_decision(self, incident_id: str, decision: str, operator: str, comment: str) -> dict:
@@ -196,6 +239,11 @@ class CyberTronAgent:
                                 comment=comment.strip())
         return self.store.get_incident(incident_id)
 
+    def rollback_action(self, action_id: str, operator: str) -> dict:
+        """Annule une action réelle (déblocage d'IP, déverrouillage de compte), tracée dans l'audit."""
+        from .response import ResponseExecutor
+        return (self.responder or ResponseExecutor(self.cfg, self.store)).rollback(action_id, operator)
+
     # -------------------------------------------------- boucle d'adaptation
     def label_incident(self, incident_id: str, label: str, analyst: str, comment: str = "") -> None:
         """Vue Adaptation : l'analyste marque un incident comme vrai ou faux positif."""
@@ -209,7 +257,8 @@ class CyberTronAgent:
 
     def report_missed_attack(self, raw_lines: list[str], analyst: str, comment: str = "") -> int:
         """Faux négatif : l'analyste fournit les journaux d'une attaque non détectée."""
-        engine = FeatureEngine(self.features.business_start, self.features.business_end)
+        engine = FeatureEngine(self.features.business_start, self.features.business_end,
+                               self.features.internal_networks)
         events = list(parse_lines(raw_lines))
         for e in events:
             f = engine.compute(e)
@@ -228,24 +277,39 @@ class CyberTronAgent:
         self.store.append_audit("feedback", incident["incident_id"], operator=analyst, decision=label,
                                 comment=comment)
 
-    def retrain(self, analyst: str) -> dict:
-        """Réinjecte les retours en attente dans le modèle et crée une nouvelle version."""
+    def retrain(self, analyst: str, validation_events: list[LogEvent] | None = None) -> dict:
+        """Réinjecte les retours en attente dans une version candidate du modèle.
+
+        Promotion conditionnelle : la candidate n'est mise en service que si elle fait au moins aussi
+        bien que le modèle actuel sur la journée de validation (rappel non dégradé, précision ou F1 au
+        moins égal). Sinon, retour à l'ancien modèle ; les deux cas sont tracés dans registry.json et
+        dans le journal d'audit. Les retours utilisés sont marqués consommés dans tous les cas."""
+        import copy
+
+        from .parser import read_jsonl
+        from .pipeline import promote_or_rollback
         if self.detector is None:
             raise RuntimeError("Aucun modèle entraîné : lancez d'abord `python -m cybertron train`.")
-        pending = self.store.pending_feedback()
+        if validation_events is None:
+            path = Path(self.cfg["paths"]["data_dir"]) / "validation_day.jsonl"
+            if not path.exists():
+                raise RuntimeError("Journée de validation absente : lancez `python -m cybertron simulate`.")
+            validation_events = read_jsonl(path)
+        candidate = copy.deepcopy(self.detector)
         used = 0
-        for fb in pending:
+        for fb in self.store.pending_feedback():
             if fb["vector"] is None or fb["label"] == "true_positive":
                 continue
-            self.detector.add_feedback(fb["source"], fb["vector"], is_attack=fb["label"] == "false_negative")
+            candidate.add_feedback(fb["source"], fb["vector"], is_attack=fb["label"] == "false_negative")
             used += 1
         before = self.detector.version
-        self.detector.retrain()
-        self.detector.save(self.cfg["paths"]["models_dir"])
-        self.store.mark_feedback_used(self.detector.version)
-        self.store.append_audit("retrain", None, operator=analyst, decision="retrain",
-                                comment=f"modèle v{before} -> v{self.detector.version}, {used} exemple(s) intégré(s)")
-        return {"from_version": before, "to_version": self.detector.version, "examples_used": used}
+        candidate.retrain()
+        result = promote_or_rollback(self.cfg, self.detector, candidate, validation_events, analyst, self.store, used)
+        if result["promoted"]:
+            self.detector = candidate
+        self.store.mark_feedback_used(result["candidate_version"])
+        return {"from_version": before, "to_version": result["candidate_version"], "examples_used": used,
+                "promoted": result["promoted"], "kept_version": result["kept_version"], "reason": result["reason"]}
 
     # ------------------------------------------------------------ indicateurs
     def stats(self) -> dict:
