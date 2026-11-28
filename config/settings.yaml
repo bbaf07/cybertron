@@ -127,8 +127,21 @@ llm:
   url: http://127.0.0.1:11434   # IPv4 explicite : sous Windows, « localhost » essaie d'abord ::1 et perd environ 2 s
   model: llama3.2:3b         # 3B : cite 84 % des valeurs observées contre 45 % pour le 1B, et tient le budget sur GPU
   temperature: 0.2
-  timeout_seconds: 3
+  timeout_seconds: 3         # délai strict (2 à 3 s conseillés) : au-delà, phrases de secours immédiates
   max_sentences: 3
+
+# Phrases de secours (LLM coupé par --no-llm, service arrêté, erreur, délai dépassé ou réponse rejetée).
+# Par type d'attaque : « danger » (ce que risque le système) et « vecteur » (ce qui est visé). Champs
+# remplacés : {endpoint} (page visée), {entite} (IP ou compte), {parametre}, {compte}. Les phrases
+# ajoutent toujours l'IP source, la page, l'horodatage, le déclencheur, l'action exécutée et la décision.
+# Les textes par défaut sont dans cybertron/explainer.py ; ici, on ne met que ce qu'on veut changer.
+# Éviter les chiffres : ils seraient pris pour des valeurs observées.
+explanations: {}
+#  sql_injection:
+#    danger: "l'attaquant peut lire la table users de DVWA, donc les mots de passe des comptes"
+#    vecteur: "le paramètre id de la page {endpoint}"
+#  web_anomaly:
+#    vecteur: "la page {endpoint}, appelée d'une façon jamais vue pendant l'apprentissage"
 
 # -----------------------------------------------------------------------------
 # Exigences de performance (doc. technique §3.1)

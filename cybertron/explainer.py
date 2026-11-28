@@ -36,11 +36,56 @@ def _norm_number(text: str) -> str:
     return str(int(value)) if value == int(value) else f"{value:g}"
 
 
+# Phrases de secours par défaut (remplaçables dans settings.yaml, section « explanations »). Pas de chiffres :
+# un chiffre absent de l'incident passerait pour une donnée inventée.
+DEFAULT_TEXTS = {
+    "sql_injection": {
+        "danger": "une injection SQL détourne la requête envoyée à la base de données ; l'attaquant peut lire "
+                  "les comptes et mots de passe, modifier ou effacer des données",
+        "vecteur": "le paramètre de la page {endpoint}, transmis sans contrôle à la base de données"},
+    "xss_reflected": {
+        "danger": "un XSS réfléchi fait exécuter du JavaScript dans le navigateur de la victime ; il sert à voler "
+                  "le cookie de session et à agir à sa place",
+        "vecteur": "le paramètre de la page {endpoint}, renvoyé tel quel dans la page HTML"},
+    "brute_force": {
+        "danger": "une force brute essaie des mots de passe à la chaîne jusqu'à trouver le bon ; un compte trouvé "
+                  "donne un accès complet à l'application",
+        "vecteur": "le service d'authentification {endpoint}"},
+    "web_anomaly": {
+        "danger": "le comportement web s'écarte fortement de la navigation normale apprise par le modèle ; c'est "
+                  "souvent une attaque inconnue des signatures (scan de répertoires, inclusion de fichier, charge "
+                  "atypique)",
+        "vecteur": "la page {endpoint}"},
+    "privilege_abuse": {
+        "danger": "un abus de privilèges donne à un compte des droits d'administration qu'il ne devrait pas avoir",
+        "vecteur": "les commandes à privilèges (sudo, su, groupes d'administration)"},
+    "abnormal_traffic": {
+        "danger": "un trafic anormal peut signaler une exfiltration de données ou un balayage du réseau",
+        "vecteur": "les connexions réseau de la machine"},
+    "default": {
+        "danger": "le comportement observé sort de la normale du laboratoire",
+        "vecteur": "{endpoint}"},
+}
+
+
+class _Ctx(dict):
+    def __missing__(self, key):
+        return "" if key == "endpoint" else "?"
+
+
+def _when(ts: str | None) -> str:
+    """2026-11-28T09:00:40.000Z -> « le 2026-11-28 à 09:00:40 UTC »."""
+    if not ts or "T" not in str(ts):
+        return ""
+    day, rest = str(ts).split("T", 1)
+    return f" le {day} à {rest[:8]} UTC"
+
+
 def build_payload(incident: dict, detection, playbook_name: str, action: str) -> dict:
     """Objet JSON transmis au LLM : uniquement des faits issus de la détection."""
     variables = []
     for name, v in detection.key_vars.items():
-        if name == "user":
+        if name in ("user", "endpoint", "payload"):
             continue
         variables.append({"variable": FEATURE_LABELS.get(name, name), "valeur": v["value"],
                           "valeur_normale": v.get("normal")})
@@ -62,6 +107,16 @@ def build_payload(incident: dict, detection, playbook_name: str, action: str) ->
     user = detection.key_vars.get("user", {}).get("value")
     if user:
         payload["compte_vise"] = user
+    # Contexte pour une explication concrète : quand, quelle page, quel paramètre, pourquoi cette décision
+    payload["categorie"] = detection.attack_type
+    if incident.get("first_event_ts"):
+        payload["horodatage"] = incident["first_event_ts"]
+    for key, name in (("endpoint", "endpoint"), ("payload", "parametre")):
+        value = (detection.key_vars.get(key) or {}).get("value")
+        if value:
+            payload[name] = value
+    if incident.get("decision_mode"):
+        payload["decision"] = f"{incident['decision_mode']} ({incident.get('decision_reason') or ''})"
     return payload
 
 
@@ -75,12 +130,24 @@ class Explainer:
         self.timeout = float(llm.get("timeout_seconds", 3))
         self.max_sentences = int(llm.get("max_sentences", 3))
         self.known_users = known_users if known_users is not None else set()
+        self.texts = cfg.get("explanations") or {}
         self._down_until = 0.0  # évite de réessayer en boucle un LLM injoignable
         self._busy = threading.Lock()  # une seule génération à la fois : pas de file d'attente chez Ollama
 
     # ----------------------------------------------------------------- API
     def explain(self, payload: dict, budget_seconds: float | None = None) -> tuple[str, str, dict]:
-        """Retourne (texte, mode, métadonnées). ``mode`` vaut ``llm`` ou ``fallback:<raison>``."""
+        """Retourne (texte, mode, métadonnées). ``mode`` vaut ``llm`` ou ``fallback:<raison>``.
+
+        Jamais d'exception ni de texte vide : toute erreur imprévue donne les phrases de secours."""
+        try:
+            text, mode, meta = self._explain(payload, budget_seconds)
+        except Exception as exc:  # noqa: BLE001 - l'explication ne doit jamais arrêter l'agent
+            return self.fallback(payload), "fallback:erreur", {"model": self.model, "error": type(exc).__name__}
+        if not (text or "").strip():
+            return self.fallback(payload), "fallback:rejetée", meta
+        return text, mode, meta
+
+    def _explain(self, payload: dict, budget_seconds: float | None) -> tuple[str, str, dict]:
         meta: dict = {"model": self.model, "temperature": self.temperature}
         timeout = self.timeout if budget_seconds is None else max(0.0, min(self.timeout, budget_seconds))
         if not self.enabled:
@@ -179,15 +246,40 @@ class Explainer:
 
     # -------------------------------------------------------------- secours
     def fallback(self, p: dict) -> str:
-        """Modèles de phrases prédéfinis (aucune donnée inventée : tout vient de l'entrée)."""
+        """Modèles de phrases pédagogiques par type d'attaque, enrichis du contexte (aucune donnée inventée :
+        tout vient de l'entrée). Un modèle mal écrit dans la configuration n'empêche jamais l'explication."""
+        try:
+            return self._compose(p)
+        except Exception:  # noqa: BLE001
+            return (f"Incident {p.get('type_attaque', 'de sécurité')} détecté depuis {p.get('entite', '?')} ; "
+                    f"action : {p.get('action', 'aucune')}.")
+
+    def _texts(self, category: str) -> dict:
+        base = DEFAULT_TEXTS.get(category) or DEFAULT_TEXTS["default"]
+        custom = self.texts.get(category) or (self.texts.get("default") if category not in DEFAULT_TEXTS else None)
+        return {**base, **(custom or {})}
+
+    def _compose(self, p: dict) -> str:
         variables = p.get("variables", [])
         facts = ", ".join(
             f"{v['variable']} = {v['valeur']}" + (f" (normal : {v['valeur_normale']})" if v.get("valeur_normale") is not None else "")
             for v in variables[:3]
         )
+        ctx = _Ctx({k: v for k, v in (("endpoint", p.get("endpoint")), ("entite", p.get("entite")),
+                                       ("parametre", p.get("parametre")), ("compte", p.get("compte_vise"))) if v})
+        t = self._texts(p.get("categorie", ""))
+        danger = str(t.get("danger") or "").format_map(ctx).strip().rstrip(".")
+        vecteur = str(t.get("vecteur") or "").format_map(ctx).strip().rstrip(".")
         target = f" sur le compte {p['compte_vise']}" if p.get("compte_vise") else ""
-        s1 = f"L'agent a détecté une activité de type {p['type_attaque']} provenant de {p['entite']}{target}."
-        s2 = f"Déclencheur : {p['declencheur']} ; valeurs observées : {facts}." if facts else \
-            f"Déclencheur : {p['declencheur']}."
-        s3 = f"Réponse retenue selon la table de décision : {p['playbook']} ({p['action']})."
+        param = f" (paramètre suspect : {p['parametre']})" if p.get("parametre") else ""
+        s1 = f"Incident « {p['type_attaque']} » détecté{_when(p.get('horodatage'))}, source {p['entite']}{target}" \
+             + (f" : {danger}." if danger else ".")
+        parts = [f"vecteur visé : {vecteur}{param}"] if vecteur else []
+        parts.append(f"déclencheur : {p['declencheur']}")
+        if facts:
+            parts.append(f"valeurs observées : {facts}")
+        s2 = " ; ".join(parts)
+        s2 = s2[0].upper() + s2[1:] + "."
+        s3 = f"Action exécutée : {p['action']} (playbook {p['playbook']})" \
+             + (f", décision {p['decision']}" if p.get("decision") else "") + "."
         return " ".join([s1, s2, s3])

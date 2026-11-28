@@ -297,6 +297,79 @@ def test_ip_admin_en_liste_blanche_jamais_bloquee(tmp_path):
     assert "action refusée" in inc["action_taken"] and "liste blanche" in inc["action_taken"]
 
 
+# --------------------------------------------------------------------------- explication de secours
+import time  # noqa: E402
+
+from cybertron.explainer import Explainer  # noqa: E402
+
+
+def sqli_incident(c):
+    agent = CyberTronAgent(c, store=Store(":memory:"), detector=None, explain=True)
+    line = distant("/dvwa/vulnerabilities/sqli/?id=1%27+OR+%271%27%3D%271&Submit=Submit", sec=40)
+    return agent, agent.process_stream([parse_record(syslog_records(line, tz=UTC)[0])])[0]
+
+
+def assert_explication_complete(text):
+    for piece in (ATT, "/dvwa/vulnerabilities/sqli/", "2026-11-28 à 09:00:40 UTC", "injection SQL",
+                  "base de données", "R-WEB-SQLI", "bloquée", "décision automatique", "1' OR '1'='1"):
+        assert piece in text, piece
+
+
+def test_secours_no_llm_explication_pedagogique_et_contextualisee(cfg):
+    cfg["llm"]["enabled"] = False                                        # équivalent de --no-llm
+    _, inc = sqli_incident(cfg)
+    assert inc["explanation_mode"] == "fallback:désactivé"
+    assert_explication_complete(inc["explanation"])
+
+
+def test_secours_service_llm_arrete(cfg):
+    _, inc = sqli_incident(cfg)                                          # cfg : LLM sur un port fermé
+    # Linux : refus immédiat (indisponible) ; Windows : la connexion refusée dépasse le délai (délai)
+    assert inc["explanation_mode"] in ("fallback:indisponible", "fallback:délai")
+    assert_explication_complete(inc["explanation"])
+
+
+def test_secours_llm_lent_timeout_strict(cfg, monkeypatch):
+    def slow(self, prompt, box):
+        time.sleep(1.0)
+        box["text"] = "trop tard"
+        self._busy.release()
+    monkeypatch.setattr(Explainer, "_generate", slow)
+    cfg["llm"]["timeout_seconds"] = 0.3
+    start = time.monotonic()
+    _, inc = sqli_incident(cfg)
+    assert inc["explanation_mode"] == "fallback:délai" and time.monotonic() - start < 0.9
+    assert_explication_complete(inc["explanation"])
+
+
+def test_secours_erreur_imprevue_et_reponse_vide(cfg, monkeypatch):
+    monkeypatch.setattr(Explainer, "_explain", lambda self, p, b: (_ for _ in ()).throw(RuntimeError("panne")))
+    _, inc = sqli_incident(cfg)
+    assert inc["explanation_mode"] == "fallback:erreur" and inc["explanation"].strip()
+    monkeypatch.setattr(Explainer, "_explain", lambda self, p, b: ("   ", "llm", {}))
+    _, inc = sqli_incident(cfg)
+    assert inc["explanation_mode"] == "fallback:rejetée" and ATT in inc["explanation"]
+
+
+def test_phrases_configurables_et_modele_casse(cfg):
+    cfg["llm"]["enabled"] = False
+    cfg["explanations"] = {"sql_injection": {"danger": "la table users de DVWA est lisible"}}
+    _, inc = sqli_incident(cfg)
+    assert "la table users de DVWA est lisible" in inc["explanation"]
+    cfg["explanations"] = {"sql_injection": {"danger": "accolade {cassee"}}
+    _, inc = sqli_incident(cfg)
+    assert inc["explanation"].strip() and ATT in inc["explanation"]   # jamais de plantage ni de texte vide
+
+
+@pytest.mark.parametrize("category", ["sql_injection", "xss_reflected", "brute_force", "web_anomaly", "inconnue"])
+def test_secours_par_type_sans_chiffre_invente(cfg, category):
+    ex = Explainer(cfg)
+    p = {"type_attaque": category, "categorie": category, "entite": ATT, "declencheur": "règle de signature X",
+         "confiance": 0.9, "variables": [], "playbook": "PB", "action": "IP bloquée", "endpoint": "/dvwa/login.php"}
+    text = ex.fallback(p)
+    assert text.count(". ") + 1 <= 3 and ex.validate(text, p)[0]
+
+
 def test_essai_a_blanc_aucune_commande(tmp_path):
     run = FakeRun()
     agent = make_agent(vm3_cfg(tmp_path, dry_run=True), run)
