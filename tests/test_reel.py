@@ -207,6 +207,10 @@ def test_nftables_commandes_exactes_en_local(cfg):
         "nft flush chain inet cybertron entree && "
         "nft add rule inet cybertron entree ip saddr @bloques4 drop && "
         "nft add rule inet cybertron entree ip6 saddr @bloques6 drop && "
+        "nft add chain inet cybertron transit '{' type filter hook forward priority -10 ';' policy accept ';' '}' && "
+        "nft flush chain inet cybertron transit && "
+        "nft add rule inet cybertron transit ip saddr @bloques4 drop && "
+        "nft add rule inet cybertron transit ip6 saddr @bloques6 drop && "
         "nft add element inet cybertron bloques4 '{' 10.10.10.66 '}'")
     assert act["rollback"] == [["nft", "delete", "element", "inet", "cybertron", "bloques4", "{", "10.10.10.66", "}"]]
     again = ex.block_ip("10.10.10.66", "INC-2", "agent")        # déjà bloquée : aucune nouvelle commande

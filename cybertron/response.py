@@ -38,7 +38,7 @@ from .store import Store, utc_now
 
 MODES = ("simulated", "real")
 FIREWALLS = ("auto", "nftables", "iptables")
-TABLE, SET4, SET6, CHAIN = "cybertron", "bloques4", "bloques6", "entree"
+TABLE, SET4, SET6, CHAIN, FORWARD = "cybertron", "bloques4", "bloques6", "entree", "transit"
 USER_RE = re.compile(r"[a-z_][a-z0-9_.-]{0,31}\$?")
 KIND_FR = {"block_ip": "blocage de l'IP", "lock_account": "verrouillage du compte"}
 DEFAULTS = {
@@ -193,6 +193,12 @@ class ResponseExecutor:
             ["nft", "flush", "chain", "inet", TABLE, CHAIN],
             ["nft", "add", "rule", "inet", TABLE, CHAIN, "ip", "saddr", f"@{SET4}", "drop"],
             ["nft", "add", "rule", "inet", TABLE, CHAIN, "ip6", "saddr", f"@{SET6}", "drop"],
+            # Trafic transmis à un conteneur (DVWA sous Docker) : il passe par forward, pas par input
+            ["nft", "add", "chain", "inet", TABLE, FORWARD, "{", "type", "filter", "hook", "forward", "priority", "-10",
+             ";", "policy", "accept", ";", "}"],
+            ["nft", "flush", "chain", "inet", TABLE, FORWARD],
+            ["nft", "add", "rule", "inet", TABLE, FORWARD, "ip", "saddr", f"@{SET4}", "drop"],
+            ["nft", "add", "rule", "inet", TABLE, FORWARD, "ip6", "saddr", f"@{SET6}", "drop"],
         ]
 
     def block_commands(self, ip: str, backend: str) -> tuple[list[list[str]], list[list[str]]]:
