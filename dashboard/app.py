@@ -38,7 +38,9 @@ from cybertron.agent import CyberTronAgent  # noqa: E402
 from cybertron.config import load_config  # noqa: E402
 from cybertron.connector import read_status  # noqa: E402
 from cybertron.features import FEATURE_LABELS  # noqa: E402
+from cybertron import dvwa  # noqa: E402
 from cybertron.injection import ScenarioError, inject, scenarios_from_config  # noqa: E402
+from cybertron.labnet import lab_networks  # noqa: E402
 from cybertron.parser import read_jsonl  # noqa: E402
 from cybertron.ml import read_registry  # noqa: E402
 from cybertron.pipeline import evaluate  # noqa: E402
@@ -658,6 +660,41 @@ with st.sidebar:
                 st.markdown(f'<div class="ct-status-line">{esc(st.session_state.pop("inject_msg"))}</div>',
                             unsafe_allow_html=True)
 
+        # Démonstration DVWA : lignes Apache identiques à celles de distant.log, rejouées dans l'agent (même
+        # parseur, signatures, ML, matrice de décision, playbook, explication et audit).
+        st.markdown('<div class="ct-side-h">Démo DVWA (journaux Apache)</div>', unsafe_allow_html=True)
+        with st.form("inject_dvwa", border=False):
+            dv = st.selectbox("Attaque", list(dvwa.DEMOS), format_func=dvwa.DEMOS.get)
+            dv_ip = st.text_input("IP de l'attaquant", value=dvwa.ATTACKER,
+                                  help="Réseau du laboratoire seulement (lab.networks).")
+            if agent.responder:
+                st.markdown('<div class="ct-status-line">Mode réel : un blocage automatique sera exécuté sur la '
+                            'machine protégée (liste blanche respectée, annulable).</div>', unsafe_allow_html=True)
+            if st.form_submit_button("Lancer la démo", use_container_width=True):
+                try:
+                    lines = dvwa.demo_lines(dv, ip=dv_ip.strip() or dvwa.ATTACKER)
+                    res = inject(agent, lines, st.session_state["analyst"], f"démo DVWA {dv} (tableau de bord)",
+                                 networks=lab_networks(cfg))
+                except (ValueError, ScenarioError) as exc:
+                    st.error(str(exc))
+                else:
+                    msg = (f"{res['lines']} requête(s) rejouée(s), {len(set(res['incidents']))} incident(s) ouvert(s)"
+                           + (f", {len(res['refused'])} refusée(s) (IP hors labo)" if res["refused"] else "") + ".")
+                    if not res["incidents"] and not res["refused"]:
+                        msg += " Rien de nouveau : un incident du même type est déjà ouvert pour cette IP."
+                    web_model = bool(agent.detector and "http" in agent.detector.models)
+                    if dv in ("demo", "scan", "lfi", "atypique") and not web_model:
+                        msg += (" Modèle web non entraîné : les attaques inconnues ne peuvent pas être vues "
+                                "(ecouter --collecter, puis train --depuis-reels, puis relancer le tableau de bord).")
+                    st.session_state["dvwa_msg"] = msg
+                    if res["incidents"]:
+                        st.session_state["last_detect"] = time.time()
+                        st.session_state["focus"] = res["incidents"][0]
+                    st.rerun()
+        if st.session_state.get("dvwa_msg"):
+            st.markdown(f'<div class="ct-status-line">{esc(st.session_state.pop("dvwa_msg"))}</div>',
+                        unsafe_allow_html=True)
+
     st.markdown('<div class="ct-side-h">État du système</div>', unsafe_allow_html=True)
     llm_ok = llm_status(cfg["llm"]["url"])
     model = f"{agent.detector.label} v{agent.detector.version}" if agent.detector else "non entraîné"
@@ -686,6 +723,11 @@ with st.sidebar:
                 conn_lines.append(f"{src['name']} : {'présent' if src.get('exists') else 'fichier absent'}, "
                                   f"{src.get('events', 0)} événement(s), {src.get('rejected', 0)} rejetée(s)")
     st.markdown("".join(f'<div class="ct-status-line">{esc(t)}</div>' for t in conn_lines), unsafe_allow_html=True)
+    # Les incidents ouverts par « ecouter » (autre processus, même base) apparaissent sans recharger la page
+    following = bool(conn_st and conn_st.get("mode") == "suivi en continu")
+    st.toggle("Suivre les nouvelles alertes", key="autorefresh", value=following,
+              help="Actualise la file d'incidents toutes les 5 s. Activé tout seul quand "
+                   "« python -m cybertron ecouter --suivre » tourne.")
     undoable = [a for a in store.real_actions() if a["status"] in ("executed", "dry_run")]
     if undoable:
         st.markdown('<div class="ct-side-h">Actions réelles en place</div>', unsafe_allow_html=True)
@@ -1205,8 +1247,12 @@ def main_area() -> None:
                                 for t in store.tickets() if t["incident_id"] == i["incident_id"])
                       + "".join(f'<dt>Notification</dt><dd>{esc(n["recipient"])} · {esc(short_ts(n["created_at"]))}</dd>'
                                 for n in store.notifications(i["incident_id"]))
-                      + '</dl></div><p class="ct-src">Toutes les actions sont simulées : rien n\'est exécuté hors du '
-                      'laboratoire.</p></div>', unsafe_allow_html=True)
+                      + '</dl></div><p class="ct-src">'
+                      + (f'Mode réel ({esc(agent.responder.describe())}) : les blocages sont exécutés sur la machine '
+                         'protégée, dans le réseau du laboratoire, hors liste blanche, et peuvent être annulés.'
+                         if agent.responder else
+                         'Toutes les actions sont simulées : rien n\'est exécuté hors du laboratoire.')
+                      + '</p></div>', unsafe_allow_html=True)
                   if i["status"] == PENDING:
                       with st.container(key="decision", border=False):
                           held = [st_ for st_ in pb.get("steps", []) if st_["requires_human"]]
@@ -1470,4 +1516,4 @@ def main_area() -> None:
 _live = bool(st.session_state.get("live")) and agent.stream_pos < len(agent.stream_lines)
 if _live:
     st.session_state["live_done"] = False
-st.fragment(run_every=1.5 if _live else None)(main_area)()
+st.fragment(run_every=1.5 if _live else (5 if st.session_state.get("autorefresh") else None))(main_area)()

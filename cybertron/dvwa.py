@@ -80,6 +80,34 @@ def attack_lines(start: datetime = START + timedelta(hours=6), ip: str = ATTACKE
     }
 
 
+DEMOS = {
+    "demo": "Démo complète : SQLi, XSS, force brute, puis LFI (inconnue)",
+    "sqli": "Injection SQL (signature)",
+    "xss": "XSS réfléchi (signature)",
+    "brute_force": "Force brute sur la page de connexion (signature)",
+    "scan": "Scan de répertoires (inconnue, ML)",
+    "lfi": "Inclusion de fichier, LFI (inconnue, ML)",
+    "atypique": "Charge atypique (ML, risque modéré : validation humaine)",
+}
+DEMO_SEQUENCE = ["sqli", "xss", "brute_force", "lfi"]
+
+
+def demo_lines(name: str, ip: str = ATTACKER, start: datetime | None = None) -> list[str]:
+    """Événements JSON d'une attaque de démonstration, maintenant : mêmes lignes Apache que DVWA, passées par
+    le même parseur que ``distant.log`` (pour l'injection depuis le tableau de bord)."""
+    import json
+
+    from .connector import syslog_records
+    if name not in DEMOS:
+        raise ValueError(f"démonstration inconnue : {name}")
+    attacks = attack_lines(start=start or datetime.now(timezone.utc).replace(microsecond=0), ip=ip)
+    out = []
+    for part in (DEMO_SEQUENCE if name == "demo" else [name]):
+        for raw in attacks[part]:
+            out += [json.dumps(r, ensure_ascii=False) for r in syslog_records(raw, tz=timezone.utc) or []]
+    return out
+
+
 def write_rehearsal(out_dir: str | Path) -> dict[str, Path]:
     """Écrit dvwa_normal.log (apprentissage) et dvwa_attaques.log (démonstration) dans ``out_dir``."""
     out = Path(out_dir)

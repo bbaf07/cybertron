@@ -508,6 +508,85 @@ def test_tableau_de_bord_affiche_mode_et_raison(tmp_path, monkeypatch):
     st.cache_resource.clear()
 
 
+def _dashboard(tmp_path, monkeypatch, **extra):
+    import streamlit as st
+    import yaml as _yaml
+    from streamlit.testing.v1 import AppTest
+
+    from cybertron import auth
+    data = _yaml.safe_load(Path(load_config.__globals__["DEFAULT_CONFIG"]).read_text(encoding="utf-8"))
+    data["paths"] = {**data["paths"], "data_dir": str(tmp_path), "database": str(tmp_path / "t.db"),
+                     "audit_jsonl": str(tmp_path / "a.jsonl"), "models_dir": str(tmp_path / "models"),
+                     "reports_dir": str(tmp_path / "reports"), "connector_status": str(tmp_path / "s.json")}
+    data["llm"]["enabled"] = False
+    for k, v in extra.items():
+        data[k] = {**data.get(k, {}), **v}
+    conf = tmp_path / "settings.yaml"
+    conf.write_text(_yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+    c = load_config(str(conf))
+    auth.add_analyst(c, "momo.test", "Labo-Test-2026!")
+    st.cache_resource.clear()
+    monkeypatch.setenv("CYBERTRON_CONFIG", str(conf))
+    at = AppTest.from_file(str(Path(__file__).resolve().parent.parent / "dashboard" / "app.py"), default_timeout=120)
+    at.run()
+    at.sidebar.text_input[0].input("momo.test")
+    at.sidebar.text_input[1].input("Labo-Test-2026!")
+    at.sidebar.button[0].click().run()
+    assert not at.exception
+    return c, at
+
+
+def test_demo_dvwa_depuis_le_tableau_de_bord(tmp_path, monkeypatch):
+    import streamlit as st
+    c, at = _dashboard(tmp_path, monkeypatch)
+    assert not at.toggle(key="autorefresh").value                       # connecteur arrêté : pas de suivi auto
+    form_sel = [s for s in at.sidebar.selectbox if s.label == "Attaque"][0]
+    form_sel.set_value("demo")
+    [b for b in at.sidebar.button if b.label == "Lancer la démo"][0].click().run()
+    assert not at.exception
+    incs = Store(c["paths"]["database"]).list_incidents()
+    assert {i["attack_type"] for i in incs} >= {"sql_injection", "xss_reflected", "brute_force"}
+    assert all(i["entity"] == dvwa.ATTACKER and i["decision_mode"] == "automatique" for i in incs)
+    side = " ".join(m.value for m in at.sidebar.markdown)
+    assert "incident(s) ouvert(s)" in side and "Modèle web non entraîné" in side
+    at.button(key="nav_enq").click().run()
+    page = " ".join(m.value for m in at.markdown)
+    assert "Toutes les actions sont simulées" in page
+    audit = Store(c["paths"]["database"]).audit_records("injection")
+    assert audit and "démo DVWA demo" in audit[-1]["comment"]
+    st.cache_resource.clear()
+
+
+def test_tableau_de_bord_mode_reel_pied_de_carte_et_suivi(tmp_path, monkeypatch):
+    import json as _json
+
+    import streamlit as st
+    (tmp_path / "s.json").write_text(_json.dumps({"mode": "suivi en continu", "updated_at": "2026-11-28T10:00:00Z",
+                                                  "sources": []}), encoding="utf-8")
+    c, at = _dashboard(tmp_path, monkeypatch, response={"mode": "real", "dry_run": True})
+    assert at.toggle(key="autorefresh").value                           # ecouter --suivre tourne : suivi auto
+    [s for s in at.sidebar.selectbox if s.label == "Attaque"][0].set_value("sqli")
+    [b for b in at.sidebar.button if b.label == "Lancer la démo"][0].click().run()
+    at.button(key="nav_enq").click().run()
+    assert not at.exception
+    page = " ".join(m.value for m in at.markdown)
+    assert "Mode réel" in page and "Toutes les actions sont simulées" not in page
+    acts = Store(c["paths"]["database"]).real_actions()
+    assert acts and acts[0]["status"] == "dry_run" and acts[0]["target"] == dvwa.ATTACKER
+    st.cache_resource.clear()
+
+
+def test_injection_ip_hors_labo_refusee():
+    from cybertron.injection import ScenarioError, check_lines, lab_ip
+    from cybertron.labnet import lab_networks
+    nets = lab_networks({"lab": {"networks": ["192.168.20.0/24"]}})
+    assert lab_ip("192.168.20.10", networks=nets) == "192.168.20.10"
+    with pytest.raises(ScenarioError):
+        lab_ip("192.168.20.10")                                          # sans lab.networks : refus inchangé
+    kept, refused = check_lines(dvwa.demo_lines("sqli", ip="8.8.8.8"), nets)
+    assert kept == [] and len(refused) == 1
+
+
 def test_essai_a_blanc_aucune_commande(tmp_path):
     run = FakeRun()
     agent = make_agent(vm3_cfg(tmp_path, dry_run=True), run)

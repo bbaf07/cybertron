@@ -43,13 +43,15 @@ class ScenarioError(ValueError):
     """Scénario, paramètre ou adresse refusés : le message dit pourquoi."""
 
 
-def lab_ip(value: str, what: str = "adresse") -> str:
-    """Refuse toute adresse hors laboratoire (documentation RFC 5737 ou réseau interne 10.0.0.0/8)."""
+def lab_ip(value: str, what: str = "adresse", networks=None) -> str:
+    """Refuse toute adresse hors laboratoire (documentation RFC 5737, réseau interne 10.0.0.0/8 ou, si
+    fournis, les réseaux du labo configurés dans ``lab.networks``, ex. 192.168.20.0/24 pour DVWA)."""
     try:
         ip = ipaddress.ip_address(str(value).strip())
     except ValueError as exc:
         raise ScenarioError(f"{what} invalide : {value}") from exc
-    if not (ip in LAB_NETWORK or any(ip in n for n in DOC_NETWORKS)):
+    extra = list(networks or [])
+    if not (ip in LAB_NETWORK or any(ip.version == n.version and ip in n for n in DOC_NETWORKS + extra)):
         raise ScenarioError(f"{what} {ip} refusée : laboratoire uniquement (192.0.2.0/24, 198.51.100.0/24, "
                             "203.0.113.0/24 ou réseau interne 10.0.0.0/8).")
     return str(ip)
@@ -182,7 +184,7 @@ def scenarios_from_config(cfg: dict | None) -> ScenarioBook:
     return ScenarioBook.load((cfg or {}).get("paths", {}).get("scenarios"))
 
 
-def check_lines(lines: list[str]) -> tuple[list[str], list[str]]:
+def check_lines(lines: list[str], networks=None) -> tuple[list[str], list[str]]:
     """Fichier personnalisé : garde les lignes dont toutes les adresses sont du laboratoire."""
     kept, refused = [], []
     for n, raw in enumerate(lines, start=1):
@@ -196,7 +198,7 @@ def check_lines(lines: list[str]) -> tuple[list[str], list[str]]:
         try:
             for key in ("src_ip", "dst_ip"):
                 if isinstance(record, dict) and record.get(key):
-                    lab_ip(record[key], key)
+                    lab_ip(record[key], key, networks)
         except ScenarioError as exc:
             refused.append(f"ligne {n} : {exc}")
             continue
@@ -204,9 +206,9 @@ def check_lines(lines: list[str]) -> tuple[list[str], list[str]]:
     return kept, refused
 
 
-def inject(agent, lines: list[str], operator: str, origin: str) -> dict:
+def inject(agent, lines: list[str], operator: str, origin: str, networks=None) -> dict:
     """Envoie des lignes JSON dans l'agent et scelle l'injection dans le journal d'audit."""
-    kept, refused = check_lines(lines)
+    kept, refused = check_lines(lines, networks)
     before = agent.parse_stats.rejected
     created = agent.ingest_lines(kept)
     result = {"origin": origin, "lines": len(kept), "refused": refused,
