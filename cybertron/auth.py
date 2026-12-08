@@ -32,7 +32,7 @@ from pathlib import Path
 from .store import utc_now
 
 ITERATIONS = 600_000
-MIN_PASSWORD_LENGTH = 8
+MIN_PASSWORD_LENGTH = 10
 MAX_FAILURES = 5
 LOCK_SECONDS = 300
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{2,31}$")

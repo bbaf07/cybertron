@@ -87,7 +87,7 @@ le mode réel (point 10) ne s'active que par configuration, sur le réseau du la
 - **Responsive** : menu latéral en tiroir sur mobile, tableaux défilants, grilles qui s'empilent, cartes KPI en colonne.
 - **Boutons du haut et cartes cliquables** : chaque bouton ou carte mène à sa section (`#incidents`, `#inject`,
   `/investigation?f=pending`, `/reports`, `/analysis#mesures`...) ; la cloche liste les validations en attente.
-- **Inscription simplifiée** : identifiant + mot de passe (8 caractères minimum, œil pour vérifier), connexion
+- **Inscription simplifiée** : identifiant + mot de passe (10 caractères minimum, œil pour vérifier), connexion
   automatique ensuite. Le premier compte est administrateur ; `web.allow_signup: false` ferme l'inscription libre.
 - **Rôles** `user` / `analyst` / `admin` : l'administrateur décide qui est analyste (page Utilisateurs et rôles,
   ou `python -m cybertron set-role`). Seuls analystes et administrateurs signent les décisions, qualifient les alertes,

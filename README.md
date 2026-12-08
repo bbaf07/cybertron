@@ -305,7 +305,7 @@ journaux JSON ─► parser ─► features ─► signatures (R-BF-01, R-BF-02)
                               playbook (simulé)      explication (Ollama     journal d'audit
                               alerte / quarantaine   ou phrases, ≤ 3 s,      SQLite + JSON,
                               / escalade             anti-invention)         hash SHA-256 chaîné
-                                       └──────────────► tableau de bord Streamlit (4 vues)
+                                       └──────────────► interface web Flask (4 vues)
 ```
 
 | Module | Fichier | Exigences |

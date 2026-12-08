@@ -90,8 +90,8 @@ def create_app(cfg: dict | None = None, agent: CyberTronAgent | None = None) -> 
         resp.headers.setdefault("X-Frame-Options", "DENY")
         resp.headers.setdefault("Referrer-Policy", "same-origin")
         resp.headers.setdefault("Content-Security-Policy",
-                                "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' "
-                                "https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; "
+                                "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+                                "font-src 'self'; "
                                 "script-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
         if request.endpoint != "static":
             resp.headers.setdefault("Cache-Control", "no-store")
