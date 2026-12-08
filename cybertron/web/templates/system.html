@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon, csrf with context %}
+{% block content %}
+<section class="hero">
+  <div class="hero-text"><span class="eyebrow">Système · État</span><h1 class="hero-title">État du <span class="accent">système</span></h1>
+    <p class="hero-sub">Modèle en service, LLM local, connecteur de journaux réels, actions exécutées et annulation.</p></div>
+  <div class="hero-actions"><a class="btn btn--ghost" href="#actions">{{ icon('refresh') }} Actions réelles</a><a class="btn btn--primary" href="{{ url_for('web.analysis') }}#modele">Réentraîner le modèle</a></div>
+</section>
+<div class="grid">
+  <section class="col-6 card" id="etat">
+    <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Composants</span><h2 class="card-title">Moteur de détection</h2></div></div>
+    <dl class="peek">
+      <dt>Modèle</dt><dd>{{ model }}</dd>
+      <dt>LLM local</dt><dd>{% if llm %}<span class="tag t-active">disponible</span>{% else %}<span class="tag t-old">hors ligne</span> explications par modèles de phrases{% endif %}</dd>
+      <dt>Réponse</dt><dd>{{ responder or 'simulée (aucune action réelle)' }}</dd>
+      <dt>Lignes rejetées</dt><dd>{{ rejected }}</dd>
+      <dt>IP bloquées</dt><dd>{{ blocked|length }}</dd><dt>Comptes en quarantaine</dt><dd>{{ quarantined|length }}</dd>
+    </dl>
+  </section>
+  <section class="col-6 card" id="connecteur">
+    <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Journaux réels</span><h2 class="card-title">Connecteur</h2></div></div>
+    {% if conn %}<p class="muted">Dernier passage : {{ conn_when }}</p><ul class="plain">{% for s in sources %}<li>{{ s }}</li>{% endfor %}</ul>
+    {% else %}<p class="muted">Aucun connecteur actif. Pour brancher des journaux réels : <code>python -m cybertron ecouter</code>.</p>{% endif %}
+  </section>
+  <section class="col-12 card" id="actions">
+    <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Mode réel</span><h2 class="card-title">Actions exécutées</h2></div></div>
+    <div class="table-scroll"><table class="data-table"><thead><tr><th>Action</th><th>Cible</th><th>Statut</th><th>Incident</th><th></th></tr></thead><tbody>
+      {% for a in undoable %}<tr class="data-row"><td>{{ a.kind }}</td><td class="mono">{{ a.target }}</td><td><span class="tag">{{ a.status }}</span></td><td class="mono">{{ a.incident_id }}</td>
+        <td class="r">{% if is_analyst %}<form method="post" action="{{ url_for('web.action_rollback') }}" class="inline">{{ csrf() }}<input type="hidden" name="action_id" value="{{ a.action_id }}"><button class="btn btn--ghost btn--sm" type="submit">Annuler</button></form>{% else %}<span class="muted">analyste requis</span>{% endif %}</td></tr>
+      {% else %}<tr><td colspan="5" class="empty">Aucune action réelle à annuler.</td></tr>{% endfor %}</tbody></table></div>
+  </section>
+  <section class="col-6 card"><div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Réponse</span><h2 class="card-title">IP bloquées</h2></div></div>
+    <ul class="plain">{% for b in blocked %}<li class="mono">{{ b.ip }} <span class="muted">{{ p.short_ts(b.blocked_at) }}</span></li>{% else %}<li class="muted">Aucune.</li>{% endfor %}</ul></section>
+  <section class="col-6 card"><div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Réponse</span><h2 class="card-title">Comptes en quarantaine</h2></div></div>
+    <ul class="plain">{% for q in quarantined %}<li class="mono">{{ q.user }} <span class="muted">{{ p.short_ts(q.quarantined_at) }}</span></li>{% else %}<li class="muted">Aucun.</li>{% endfor %}</ul></section>
+</div>
+{% endblock %}

@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon, suggest_input, csrf with context %}
+{% block content %}
+<section class="hero">
+  <div class="hero-text"><span class="eyebrow">Administration</span><h1 class="hero-title">Utilisateurs et <span class="accent">rôles</span></h1>
+    <p class="hero-sub">Vous décidez qui est analyste. Un analyste signe les décisions, qualifie les alertes et réentraîne le modèle ; un utilisateur consulte seulement.</p></div>
+  <div class="hero-actions"><a class="btn btn--ghost" href="{{ url_for('web.audit', type='account') }}">{{ icon('shield') }} Historique des changements</a><a class="btn btn--primary" href="#nouveau">{{ icon('plus') }} Créer un compte</a></div>
+</section>
+<section class="kpi-grid" style="grid-template-columns:repeat(3,1fr)">
+  <article class="kpi-card c-primary"><div class="kpi-label">Administrateurs</div><div class="kpi-value">{{ counts.admin }}</div></article>
+  <article class="kpi-card c-success"><div class="kpi-label">Analystes</div><div class="kpi-value">{{ counts.analyst }}</div></article>
+  <article class="kpi-card c-purple"><div class="kpi-label">Utilisateurs</div><div class="kpi-value">{{ counts.user }}</div></article>
+</section>
+<div class="grid">
+  <section class="col-12 card" id="comptes">
+    <div class="data-toolbar"><div class="data-toolbar-left"><div style="flex:1;max-width:320px">{{ suggest_input('q', 'user', 'Chercher un compte…', value=q, id='userFilter') }}</div></div></div>
+    <div class="table-scroll"><table class="data-table" id="userTable"><thead><tr><th>Compte</th><th>Rôle</th><th>Créé le</th><th class="r">Actions</th></tr></thead><tbody>
+      {% for a in accounts %}<tr class="data-row" data-filter="{{ a.name }}"><td class="mono">{{ a.name }}{% if a.name == user %} <span class="tag t-info">vous</span>{% endif %}</td>
+        <td><form method="post" action="{{ url_for('web.admin_set_role', name=a.name) }}" class="inline role-form">{{ csrf() }}
+          <select class="select" name="role" aria-label="Rôle de {{ a.name }}" style="width:auto">{% for r in roles %}<option value="{{ r }}" {{ 'selected' if r == a.role }}>{{ labels[r] }}</option>{% endfor %}</select>
+          <button class="btn btn--soft-primary btn--sm" type="submit">Appliquer</button></form></td>
+        <td class="cell-date">{{ p.short_ts(a.created_at) }}</td>
+        <td class="r">{% if a.name != user %}<form method="post" action="{{ url_for('web.admin_delete', name=a.name) }}" class="inline" data-confirm="Supprimer le compte {{ a.name }} ?">{{ csrf() }}<button class="btn btn--ghost btn--sm" type="submit">{{ icon('trash') }} Supprimer</button></form>{% else %}<span class="muted">–</span>{% endif %}</td></tr>
+      {% endfor %}</tbody></table></div>
+  </section>
+  <section class="col-6 card" id="nouveau">
+    <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Création directe</span><h2 class="card-title">Nouveau compte</h2></div></div>
+    <form method="post" action="{{ url_for('web.admin_create') }}" class="stack">{{ csrf() }}
+      <div class="form-grid"><div class="field"><label class="field-label" for="n_user">Identifiant</label><input class="input plain" id="n_user" name="username" required minlength="3" autocomplete="off" autocapitalize="none"></div>
+        <div class="field"><label class="field-label" for="n_pw">Mot de passe</label><input class="input plain" id="n_pw" name="password" type="password" required minlength="8" autocomplete="new-password"></div></div>
+      <div class="field"><label class="field-label" for="n_role">Rôle</label><select class="select" id="n_role" name="role">{% for r in roles %}<option value="{{ r }}" {{ 'selected' if r == 'analyst' }}>{{ labels[r] }}</option>{% endfor %}</select></div>
+      <div class="form-actions"><span class="spacer"></span><button class="btn btn--primary" type="submit">{{ icon('plus') }} Créer</button></div>
+    </form>
+  </section>
+  <section class="col-6 card"><div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Rappel</span><h2 class="card-title">Ce que permet chaque rôle</h2></div></div>
+    <ul class="plain"><li><strong>Utilisateur</strong> : consulte tout, exporte les rapports, ne décide rien.</li><li><strong>Analyste</strong> : valide ou rejette les quarantaines, qualifie les alertes, injecte des attaques, réentraîne.</li><li><strong>Administrateur</strong> : tout ce que fait un analyste, plus cette page. Le dernier administrateur ne peut être ni rétrogradé ni supprimé.</li></ul>
+    <p class="muted note">Chaque changement est scellé dans le journal d'audit.</p></section>
+</div>
+{% endblock %}

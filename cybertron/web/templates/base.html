@@ -1,0 +1,101 @@
+{% from "macros.html" import icon, csrf with context %}
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="csrf-token" content="{{ csrf_token }}">
+<title>{% block title %}{{ crumbs[-1] if crumbs else 'CyberTron' }}{% endblock %} · CyberTron</title>
+<link rel="icon" href="{{ url_for('static', filename='img/favicon.png') }}">
+<script>!function(){try{var t=localStorage.getItem("dash26-theme"),e=window.matchMedia("(prefers-color-scheme: dark)").matches;document.documentElement.setAttribute("data-theme",t||(e?"dark":"light"))}catch(t){document.documentElement.setAttribute("data-theme","light")}}()</script>
+<link rel="stylesheet" href="{{ url_for('static', filename='adminator.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='cybertron.css') }}">
+</head>
+<body data-active="{{ page_active }}">
+<div class="shell">
+  <aside class="d-sidebar" id="sidebar" aria-label="Navigation principale">
+    <a class="brand" href="{{ url_for('web.control') }}" aria-label="CyberTron, accueil">
+      <div class="brand-logo"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12h6M12 9v6"/></svg></div>
+      <div class="brand-text"><div class="brand-name">CyberTron</div><div class="brand-tag">Supervision SOC · labo</div></div>
+    </a>
+    {% for section in nav %}
+    <nav class="nav-section" aria-label="{{ section.label }}">
+      <div class="nav-label">{{ section.label }}</div>
+      {% for it in section['items'] %}
+      <a class="nav-link{{ ' is-active' if it.active }}" href="{{ it.href }}" {% if it.active %}aria-current="page"{% endif %} title="{{ it.text }}">
+        {{ icon(it.icon) }}<span>{{ it.text }}</span>
+        {% if it.badge %}<span class="nav-badge new" id="navBadge">{{ it.badge }}</span>{% endif %}
+      </a>
+      {% endfor %}
+    </nav>
+    {% endfor %}
+    <div class="sidebar-footer">
+      <div class="workspace">
+        <div class="workspace-avatar">{{ initials }}</div>
+        <div class="workspace-text"><div class="workspace-name">{{ user }}</div><div class="workspace-role">{{ role_label|lower }}</div></div>
+      </div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="d-topbar">
+      <div class="crumbs">
+        <button class="hamburger" data-drawer-open aria-label="Ouvrir la navigation"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
+        {% for c in crumbs %}{% if not loop.first %}<svg class="sep" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>{% endif %}<span class="{{ 'current' if loop.last }}">{{ c }}</span>{% endfor %}
+      </div>
+      <div class="topbar-actions">
+        <button class="cmd" data-palette-open aria-label="Rechercher">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+          <span>Rechercher un incident, une IP…</span><kbd class="kbd">Ctrl K</kbd>
+        </button>
+        <div class="dd-wrap">
+          <button class="icon-btn" data-dropdown aria-label="Validations en attente">{{ icon('bell') }}<span class="count danger" id="bellCount" {% if not pending_count %}hidden{% endif %}>{{ pending_count }}</span></button>
+          <div class="dd-menu" role="menu">
+            <div class="dd-head">{{ icon('bell') }} À valider par un humain</div>
+            <div class="dd-list">
+              {% for i in notifs %}
+              <a class="dd-item" href="{{ url_for('web.investigation', inc=i.incident_id) }}#dossier">
+                <div class="dd-avatar a{{ loop.index0 % 3 + 1 }}">{{ i.severity[:1] }}</div>
+                <div class="dd-body"><div class="dd-text"><strong>{{ p.attack_label(i.attack_type) }}</strong> · {{ i.entity }}</div><div class="dd-time">{{ i.severity|upper }} · {{ p.short_ts(i.detected_at) }}</div></div>
+              </a>
+              {% else %}
+              <div class="dd-item"><div></div><div class="dd-body"><div class="dd-text">Rien en attente de validation.</div></div></div>
+              {% endfor %}
+            </div>
+            <a class="dd-footer" href="{{ url_for('web.investigation', f='pending') }}">Voir toutes les validations →</a>
+          </div>
+        </div>
+        <a class="icon-btn" href="{{ url_for('web.reports') }}" aria-label="Rapports PDF" title="Rapports PDF">{{ icon('file') }}</a>
+        <button class="icon-btn" id="themeToggle" aria-label="Changer de thème"></button>
+        <div class="dd-wrap">
+          <div class="avatar" data-dropdown tabindex="0" role="button" aria-label="Menu du compte">{{ initials }}</div>
+          <div class="dd-menu dd-profile" role="menu">
+            <div class="dd-profile-head"><div class="dd-profile-name">{{ user }}</div><div class="dd-profile-email">{{ role_label }}</div></div>
+            <a class="dd-menu-item" href="{{ url_for('web.reports') }}">{{ icon('file') }} Rapports PDF</a>
+            <a class="dd-menu-item" href="{{ url_for('web.system') }}">{{ icon('cpu') }} État du système</a>
+            {% if is_admin %}<a class="dd-menu-item" href="{{ url_for('web.admin_users') }}">{{ icon('users') }} Utilisateurs et rôles</a>{% endif %}
+            <div class="dd-divider"></div>
+            <form method="post" action="{{ url_for('web.signout') }}">{{ csrf() }}<button class="dd-menu-item danger" type="submit" style="width:100%">{{ icon('logout') }} Se déconnecter</button></form>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="content" id="content">
+      {% with msgs = get_flashed_messages(with_categories=true) %}
+      {% if msgs %}<div class="flashes" role="status">{% for cat, m in msgs %}
+        <div class="alert {{ cat if cat in ('success','danger','warning','info') else 'info' }}"><span class="ico">{{ icon('alert' if cat in ('danger','warning') else ('check' if cat == 'success' else 'info')) }}</span><div>{{ m }}</div></div>
+      {% endfor %}</div>{% endif %}
+      {% endwith %}
+      {% block content %}{% endblock %}
+    </main>
+    <footer class="d-footer"><div>CyberTron · laboratoire uniquement, actions simulées sauf mode réel</div><div class="d-footer-meta"><span>Interface Adminator</span></div></footer>
+  </div>
+</div>
+<script>window.CT = {{ {'csrf': csrf_token, 'analyst': is_analyst, 'admin': is_admin,
+  'pending': pending_count, 'urls': {'search': url_for('web.api_search'), 'suggest': url_for('web.api_suggest'),
+  'state': url_for('web.api_state'), 'stream': url_for('web.stream_step')}}|tojson }};</script>
+<script src="{{ url_for('static', filename='cybertron.js') }}" defer></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

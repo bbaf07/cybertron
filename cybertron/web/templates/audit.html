@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon, suggest_input with context %}
+{% block content %}
+<section class="hero">
+  <div class="hero-text"><span class="eyebrow">Supervision · Audit</span><h1 class="hero-title">Journal d'<span class="accent">audit</span></h1>
+    <p class="hero-sub">Chaque détection, décision, retour, connexion et changement de rôle est scellé par un hash SHA-256 chaîné au précédent : la moindre modification casse la chaîne.</p></div>
+  <div class="hero-actions">
+    <a class="btn btn--ghost" href="{{ url_for('web.audit', verify=1, **qs) }}#integrite">{{ icon('shield') }} Vérifier l'intégrité</a>
+    <a class="btn btn--primary" href="{{ url_for('web.export_audit_file', ext='pdf', **qs) }}">{{ icon('download') }} Exporter en PDF</a>
+  </div>
+</section>
+<div class="grid">
+  <section class="col-12 card" id="journal">
+    <form class="data-toolbar" method="get" action="{{ url_for('web.audit') }}">
+      <div class="data-toolbar-left">
+        <select class="select" name="type" aria-label="Type d'entrée" style="width:auto" onchange="this.form.submit()">{% for k, v in types.items() %}<option value="{{ k }}" {{ 'selected' if k == rtype }}>{{ v }}</option>{% endfor %}</select>
+        <div style="flex:1;max-width:320px">{{ suggest_input('inc', 'incident', 'Incident, ex. INC-5BC1DA8F12', value=inc) }}</div>
+        <button class="btn btn--ghost" type="submit">Filtrer</button>
+      </div>
+      <div class="data-toolbar-right">
+        <a class="btn btn--ghost btn--sm" href="{{ url_for('web.export_audit_file', ext='json', **qs) }}">JSON (SIEM)</a>
+        <a class="btn btn--ghost btn--sm" href="{{ url_for('web.export_audit_file', ext='csv', **qs) }}">CSV</a>
+        <a class="btn btn--ghost btn--sm" href="{{ url_for('web.export_audit_file', ext='pdf', **qs) }}">PDF</a>
+      </div>
+    </form>
+    {% if integrity %}
+    <div id="integrite" class="integrity {{ 'ok' if integrity.ok else 'bad' }}">
+      <div class="chain-blocks" aria-label="Chaîne de hash">{% for b in chain %}{% if not loop.first %}<span class="lnk"></span>{% endif %}<span class="blk {{ 'bad' if b.bad }}">n° {{ b.seq }}<b>{{ b.hash }}</b></span>{% endfor %}</div>
+      {% if integrity.ok %}<div class="alert success"><span class="ico">{{ icon('check') }}</span><div>Chaîne intègre : les {{ integrity.records }} entrées ont été recalculées dans SQLite et dans le fichier JSON.</div></div>
+      {% else %}<div class="alert danger"><span class="ico">{{ icon('alert') }}</span><div>Altération détectée :<br>{% for pr in integrity.problems[:8] %}{{ pr }}<br>{% endfor %}</div></div>{% endif %}
+    </div>
+    {% endif %}
+    <div class="table-scroll"><table class="data-table"><thead><tr><th class="r">N°</th><th>Horodatage (UTC)</th><th>Type</th><th>Incident</th><th>Contenu</th><th>Auteur</th><th>Hash SHA-256</th></tr></thead><tbody>
+      {% for r in records %}<tr class="data-row"><td class="r mono">{{ r.seq }}</td><td class="cell-date">{{ p.short_ts(r.timestamp) }}</td><td><span class="tag">{{ kinds.get(r.record_type, r.record_type) }}</span></td>
+        <td class="mono">{% if r.incident_id %}<a href="{{ url_for('web.investigation', inc=r.incident_id) }}#dossier">{{ r.incident_id }}</a>{% else %}–{% endif %}</td>
+        <td class="wrap">{{ r.action_taken or r.comment or '' }}</td><td>{{ r.human_operator_id or 'agent' }}</td><td class="mono">{{ r.hash[:12] }}…</td></tr>
+      {% else %}<tr><td colspan="7" class="empty">Le journal est vide : il se remplit dès la première détection.</td></tr>{% endfor %}</tbody></table></div>
+    <p class="muted note">{{ n_records }} entrée(s) ; les 300 plus récentes sont affichées, les exports contiennent tout.</p>
+  </section>
+</div>
+{% endblock %}

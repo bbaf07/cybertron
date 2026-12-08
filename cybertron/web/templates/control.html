@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon, sev, status, kpi, suggest_input, csrf with context %}
+{% block content %}
+<section class="hero">
+  <div class="hero-text">
+    <span class="eyebrow">{{ today }}</span>
+    <h1 class="hero-title">Bon retour, <span class="accent">{{ user }}</span></h1>
+    <p class="hero-sub">
+      {% if k.incidents %}{{ k.incidents }} incident{{ 's' if k.incidents > 1 }} ouvert{{ 's' if k.incidents > 1 }}{% if k.critical %}, dont {{ k.critical }} critique{{ 's' if k.critical > 1 }}{% endif %} ;
+        {% if k.pending %}<strong>{{ k.pending }} attend{{ 'ent' if k.pending > 1 }} votre validation</strong>{% else %}aucune validation en attente{% endif %}.
+      {% else %}Aucun incident pour l'instant : l'agent surveille.{% endif %}
+      {% if ba %}La précision du modèle est de {{ p.pct(ba[1].get('precision')) }} et les faux positifs sont à {{ p.pct(ba[1].get('false_positive_rate')) }}.{% endif %}
+      {% if agent.responder %}Mode réel : blocages exécutés sur les machines du labo.{% else %}Aucune action réelle : tout est simulé dans le laboratoire.{% endif %}
+      {% if no_model %}<strong>Aucun modèle entraîné</strong> : lancez <code>python -m cybertron demo</code>.{% endif %}</p>
+  </div>
+  <div class="hero-actions">
+    <a class="btn btn--ghost" href="{{ url_for('web.export_summary', ext='pdf') }}">{{ icon('download') }} Synthèse PDF</a>
+    {% if is_analyst %}<a class="btn btn--ghost" href="#inject">{{ icon('bolt') }} Injecter une attaque</a>{% endif %}
+    <a class="btn btn--primary" href="{{ url_for('web.investigation', f='pending') }}">{{ icon('check') }} Valider ({{ k.pending }})</a>
+  </div>
+</section>
+
+<section class="kpi-grid" id="kpis" aria-label="Indicateurs">
+  {{ kpi('Incidents ouverts', k.incidents, 'primary', 'alert', href='#incidents', note=(k.critical ~ ' critique(s)')) }}
+  {{ kpi('À valider par un humain', k.pending, 'purple', 'clock', href=url_for('web.investigation', f='pending'),
+         note=('Délai moyen de décision : <strong>' ~ p.fmt_delay(k.mttv) ~ '</strong>')) }}
+  {% if ba %}
+  {{ kpi('Précision (journée de test)', p.pct(ba[1].get('precision')), 'success', 'target', href=url_for('web.analysis') ~ '#mesures',
+         note=('avant adaptation <strong>' ~ p.pct(ba[0].get('precision')) ~ '</strong> · rappel <strong>' ~ p.pct(ba[1].get('recall')) ~ '</strong>')) }}
+  {{ kpi('Faux positifs', p.pct(ba[1].get('false_positive_rate')), 'danger', 'shield', href=url_for('web.analysis') ~ '#mesures',
+         note=('avant adaptation <strong>' ~ p.pct(ba[0].get('false_positive_rate')) ~ '</strong>' ~ ((' · ' ~ ('%.0f' % k.latency) ~ ' ms') if k.latency is not none else ''))) }}
+  {% else %}
+  {{ kpi('Précision (journée de test)', '–', 'success', 'target', href=url_for('web.analysis') ~ '#mesures', note='Aucune mesure : lancez une évaluation dans Analyse') }}
+  {{ kpi('Faux positifs', '–', 'danger', 'shield', href=url_for('web.analysis') ~ '#mesures') }}
+  {% endif %}
+</section>
+
+<div class="grid">
+  <section class="col-12 card" id="live">
+    <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Flux simulé</span><h2 class="card-title">Journée simulée</h2></div>
+      <span class="badge" id="liveBadge">En pause</span></div>
+    <div class="live-controls">
+      <label class="switch"><input type="checkbox" id="liveToggle" {% if not is_analyst or stream.done %}disabled{% endif %}><span class="track"></span> Lecture en direct</label>
+      <select class="select" id="liveSpeed" aria-label="Vitesse" {% if not is_analyst %}disabled{% endif %}>{% for s in speeds %}<option {{ 'selected' if s == 'Normale' }}>{{ s }}</option>{% endfor %}</select>
+      <select class="select" id="batchSize" aria-label="Taille du lot manuel" {% if not is_analyst %}disabled{% endif %}>{% for n in (100, 500, 2000, 5000) %}<option value="{{ n }}" {{ 'selected' if n == 500 }}>{{ n }} lignes</option>{% endfor %}</select>
+      <button class="btn btn--ghost" id="batchBtn" type="button" {% if not is_analyst or stream.done %}disabled{% endif %}>Ingérer un lot</button>
+      <button class="btn btn--ghost" id="allBtn" type="button" {% if not is_analyst or stream.done %}disabled{% endif %}>Tout ingérer</button>
+    </div>
+    <div class="live-progress"><div class="progress"><div class="progress-fill" id="liveBar" style="width:{{ '%.1f' % stream.pct }}%"></div></div>
+      <span id="liveText">{{ stream.pos }} / {{ stream.total }} journaux{% if stream.last_ts %} · {{ stream.last_ts }}{% endif %}</span></div>
+    {% if not is_analyst %}<p class="muted note">{{ icon('lock') }} Lecture seule : seuls les analystes font avancer la journée simulée.</p>{% endif %}
+  </section>
+
+  <section class="col-6 card" id="flux">
+    <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Qui vise quoi</span><h2 class="card-title">Flux suspects</h2></div></div>
+    <p class="muted">Les 8 incidents les plus récents : qui agit, et ce qui est visé. L'épaisseur suit le nombre d'événements.</p>
+    {{ flow }}
+  </section>
+
+  <section class="col-6 card" id="apercu">
+    <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">À traiter en premier</span><h2 class="card-title">Aperçu</h2></div>
+      {% if focus %}<span>{{ sev(focus.severity) }} {{ status(focus.status) }}</span>{% endif %}</div>
+    {% if focus %}
+    <div class="peek-title">{{ p.attack_label(focus.attack_type) }} · <span class="mono">{{ focus.entity }}</span></div>
+    <dl class="peek">
+      <dt>Incident</dt><dd class="mono">{{ focus.incident_id }}</dd>
+      <dt>Détecté par</dt><dd>{{ focus.trigger }}</dd>
+      {% if score.get('score') is not none %}<dt>Score ML</dt><dd>{{ score.score }} (seuil {{ score.threshold }})</dd>{% endif %}
+      <dt>Événements</dt><dd>{{ focus.event_count }}</dd>
+      <dt>Action</dt><dd>{{ focus.action_taken }}</dd>
+    </dl>
+    <p class="why">{{ (focus.explanation or '')[:260] }}{{ '…' if (focus.explanation or '')|length > 260 }}</p>
+    <div class="card-foot"><a class="btn btn--primary" href="{{ url_for('web.investigation', inc=focus.incident_id) }}#dossier">Ouvrir le dossier{{ ' et décider' if focus.status == 'PENDING_HUMAN_VALIDATION' }} {{ icon('arrow') }}</a></div>
+    {% else %}<p class="muted">Aucun incident. {% if is_analyst %}Lancez la lecture en direct ci-dessus.{% else %}Un analyste doit lancer la journée simulée.{% endif %}</p>{% endif %}
+  </section>
+
+  <section class="col-6 card" id="journal">
+    <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">{{ log_src }}</span><h2 class="card-title">Journal brut</h2></div></div>
+    <div class="logpre">{% for c, t in log %}<div class="{{ c }}">{{ t }}</div>{% else %}Aucune ligne pour l'instant.{% endfor %}</div>
+  </section>
+
+  <section class="col-6 card" id="repartition">
+    <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Gravité</span><h2 class="card-title">Répartition des incidents</h2></div><span class="badge">{{ total }}</span></div>
+    {% if total %}
+    <div class="split" role="img" aria-label="Répartition par gravité">{% for s in p.SEV_ORDER if counts[s] %}<div style="width:{{ 100 * counts[s] / total }}%;background:{{ p.SEV_VAR[s] }}" title="{{ s }} : {{ counts[s] }}"></div>{% endfor %}</div>
+    <div class="legend">{% for s in p.SEV_ORDER %}<span><i style="background:{{ p.SEV_VAR[s] }}"></i>{{ s }} : {{ counts[s] }}</span>{% endfor %}</div>
+    {% else %}<p class="muted">Rien à répartir pour l'instant.</p>{% endif %}
+  </section>
+
+  <section class="col-12 card" id="incidents">
+    <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">File d'incidents</span><h2 class="card-title">Toutes les alertes <span class="badge" id="rowCount">{{ total_shown }}</span></h2></div>
+      <a class="btn btn--ghost btn--sm" href="{{ url_for('web.export_audit_file', ext='pdf') }}">{{ icon('download') }} Audit PDF</a></div>
+    <div class="data-toolbar">
+      <div class="data-toolbar-left">
+        <div style="flex:1;max-width:340px">{{ suggest_input('q', 'entity', 'Filtrer par IP, compte ou type d\'attaque…', id='tableFilter') }}</div>
+      </div>
+      <div class="data-toolbar-right">
+        <div class="tabs pills" style="margin:0">
+          <a class="tab {{ 'is-active' if flt == 'all' }}" href="{{ url_for('web.control', f='all') }}#incidents">Tous</a>
+          <a class="tab {{ 'is-active' if flt == 'pending' }}" href="{{ url_for('web.control', f='pending') }}#incidents">À valider</a>
+          <a class="tab {{ 'is-active' if flt == 'critical' }}" href="{{ url_for('web.control', f='critical') }}#incidents">Critiques</a>
+        </div>
+      </div>
+    </div>
+    <div class="table-scroll">
+      <table class="data-table" id="incTable">
+        <thead><tr><th>Gravité</th><th>Statut</th><th>Premier événement</th><th>Attaque</th><th>IP ou compte</th><th class="r">Confiance</th><th>Détecté par</th><th class="r">Événements</th><th>Incident</th></tr></thead>
+        <tbody>
+        {% for i in shown %}
+          <tr class="data-row row-link" data-href="{{ url_for('web.investigation', inc=i.incident_id) }}#dossier" style="--sev:{{ p.sev_color(i) }}">
+            <td class="sevcell">{{ sev(i.severity) }}</td><td>{{ status(i.status) }}</td><td class="cell-date">{{ p.short_ts(i.first_event_ts) }}</td>
+            <td>{{ p.attack_label(i.attack_type) }}</td><td class="mono">{{ i.entity }}</td><td class="r">{{ '%.2f' % i.confidence }}</td>
+            <td>{{ i.trigger }}</td><td class="r">{{ i.event_count }}</td>
+            <td class="mono"><a href="{{ url_for('web.investigation', inc=i.incident_id) }}#dossier">{{ i.incident_id }}</a></td>
+          </tr>
+        {% else %}
+          <tr><td colspan="9" class="empty">Aucune alerte ne correspond à ce filtre.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if total_shown > shown|length %}<p class="muted note">{{ total_shown - shown|length }} incident(s) plus ancien(s) non affichés : utilisez le journal d'audit ou les rapports PDF.</p>{% endif %}
+  </section>
+
+  {% if is_analyst and scenarios is not none %}
+  <section class="col-6 card" id="inject">
+    <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Démonstration et tests</span><h2 class="card-title">Injecter une attaque</h2></div></div>
+    <form method="post" action="{{ url_for('web.action_inject') }}" class="stack">
+      {{ csrf() }}<input type="hidden" name="back" value="{{ url_for('web.control') }}#inject">
+      <div class="field"><label class="field-label" for="scenario">Scénario</label>
+        <select class="select" id="scenario" name="scenario">{% for n, s in scenarios.items() %}<option value="{{ n }}">{{ s.label }}</option>{% endfor %}</select></div>
+      <div class="form-grid">
+        <div class="field"><label class="field-label" for="inj_ip">IP source (facultatif)</label>{{ suggest_input('ip', 'entity', 'ex. 198.51.100.77', id='inj_ip') }}
+          <div class="field-help">Plages de documentation (RFC 5737) ou réseau du labo 10.0.0.0/8.</div></div>
+        <div class="field"><label class="field-label" for="inj_user">Compte (facultatif)</label><input class="input plain" id="inj_user" name="user" placeholder="ex. alice" autocomplete="off"></div>
+      </div>
+      <div class="field"><label class="field-label" for="intensity">Intensité</label>
+        <select class="select" id="intensity" name="intensity">{% for x in (0.5, 1.0, 2.0, 3.0, 5.0) %}<option value="{{ x }}" {{ 'selected' if x == 1.0 }}>× {{ '%g' % x }}</option>{% endfor %}</select></div>
+      <div class="form-actions"><span class="spacer"></span><button class="btn btn--primary" type="submit">{{ icon('bolt') }} Injecter</button></div>
+    </form>
+  </section>
+  <section class="col-6 card" id="dvwa">
+    <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Journaux Apache</span><h2 class="card-title">Démo DVWA</h2></div></div>
+    <p class="muted">Lignes identiques à celles de <code>distant.log</code>, rejouées dans l'agent (parseur, signatures, ML, playbook, explication, audit).</p>
+    <form method="post" action="{{ url_for('web.action_dvwa') }}" class="stack">
+      {{ csrf() }}<input type="hidden" name="back" value="{{ url_for('web.control') }}#dvwa">
+      <div class="field"><label class="field-label" for="demo">Attaque</label>
+        <select class="select" id="demo" name="demo">{% for k, v in demos.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+      <div class="field"><label class="field-label" for="dv_ip">IP de l'attaquant</label>{{ suggest_input('ip', 'entity', '', value=attacker, id='dv_ip') }}
+        <div class="field-help">Réseau du laboratoire seulement (lab.networks).{% if agent.responder %} Mode réel : un blocage automatique sera exécuté sur la machine protégée (liste blanche respectée, annulable).{% endif %}</div></div>
+      <div class="form-actions"><span class="spacer"></span><button class="btn btn--primary" type="submit">{{ icon('play') }} Lancer la démo</button></div>
+    </form>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

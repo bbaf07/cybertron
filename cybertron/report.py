@@ -82,3 +82,65 @@ def incident_report(store: Store, incident_id: str) -> str:
         lines.append(f"| {rec['timestamp']} | {rec['record_type']} | `{rec['hash'][:16]}…` |")
     lines += ["", f"_Rapport généré le {datetime.now().isoformat(timespec='seconds')} - CyberTron, laboratoire uniquement._"]
     return "\n".join(lines)
+
+
+def summary_report(store: Store, limit: int = 40) -> str:
+    """Rapport de synthèse Markdown : indicateurs, répartition, incidents principaux, décisions et mesures du modèle.
+
+    C'est le rapport « global » exporté en PDF depuis la page Rapports (le rapport post-incident, lui,
+    décrit un seul incident).
+    """
+    incidents = store.list_incidents()
+    sev_rank = {"Critique": 0, "Élevé": 1, "Moyen": 2, "Faible": 3}
+    by_sev, by_type, by_status = {}, {}, {}
+    for i in incidents:
+        by_sev[i["severity"]] = by_sev.get(i["severity"], 0) + 1
+        by_type[i["attack_type"]] = by_type.get(i["attack_type"], 0) + 1
+        by_status[i["status"]] = by_status.get(i["status"], 0) + 1
+    pending = by_status.get(PENDING, 0)
+    lines = [
+        "# Rapport de synthèse CyberTron", "",
+        f"Généré le {datetime.now().isoformat(timespec='seconds')}. Laboratoire uniquement : actions simulées "
+        "sauf mode réel explicitement activé.", "",
+        "## Indicateurs", "", "| Indicateur | Valeur |", "|---|---|",
+        f"| Incidents ouverts | {len(incidents)} |",
+        f"| En attente de validation humaine | {pending} |",
+        f"| Incidents critiques | {by_sev.get('Critique', 0)} |",
+        f"| Décisions humaines enregistrées | {sum(1 for i in incidents if i['decided_by'])} |",
+        f"| Comptes en quarantaine | {len(store.quarantined_accounts())} |",
+        f"| IP bloquées | {len(store.blocked_ips())} |", "",
+        "## Répartition", "", "| Gravité | Incidents |", "|---|---|",
+    ]
+    lines += [f"| {s} | {by_sev[s]} |" for s in sorted(by_sev, key=lambda s: sev_rank.get(s, 9))]
+    lines += ["", "| Type d'attaque | Incidents |", "|---|---|"]
+    lines += [f"| {ATTACK_FR.get(t, t)} | {n} |" for t, n in sorted(by_type.items(), key=lambda kv: -kv[1])]
+    lines += ["", f"## Principaux incidents (les {min(limit, len(incidents))} plus graves)", ""]
+    if incidents:
+        top = sorted(incidents, key=lambda i: (i["status"] != PENDING, sev_rank.get(i["severity"], 9),
+                                               -(i["event_count"] or 0)))[:limit]
+        lines += ["| Incident | Attaque | Entité | Gravité | Statut | Événements |", "|---|---|---|---|---|---|"]
+        lines += [f"| {i['incident_id']} | {ATTACK_FR.get(i['attack_type'], i['attack_type'])} | {i['entity']} | "
+                  f"{i['severity']} | {i['status']} | {i['event_count']} |" for i in top]
+    else:
+        lines.append("Aucun incident pour l'instant.")
+    decided = [i for i in incidents if i["decided_by"]]
+    lines += ["", "## Décisions humaines", ""]
+    if decided:
+        lines += ["| Incident | Décision | Analyste | Justification |", "|---|---|---|---|"]
+        lines += [f"| {i['incident_id']} | {i['decision']} | {i['decided_by']} | "
+                  f"{(i['decision_comment'] or '').replace('|', '/')} |" for i in decided[:limit]]
+    else:
+        lines.append("Aucune décision humaine pour l'instant.")
+    evals = store.evaluations()
+    if evals:
+        lines += ["", "## Mesures du modèle", "", "| Mesure | Modèle | Rappel | Faux positifs | Précision |", "|---|---|---|---|---|"]
+
+        def p(x):
+            return "n/a" if x is None else f"{100 * x:.1f} %"
+        lines += [f"| {e['name']} | v{e['model_version']} | {p(e['metrics'].get('recall'))} | "
+                  f"{p(e['metrics'].get('false_positive_rate'))} | {p(e['metrics'].get('precision'))} |"
+                  for e in evals[-8:]]
+    verify = store.verify_audit()
+    lines += ["", "## Journal d'audit", "",
+              f"{verify['records']} entrées, chaîne SHA-256 {'intègre' if verify['ok'] else 'ALTÉRÉE'}."]
+    return "\n".join(lines)

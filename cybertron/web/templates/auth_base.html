@@ -1,0 +1,38 @@
+{% from "macros.html" import icon with context %}
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="csrf-token" content="{{ csrf_token }}">
+<title>{% block title %}Connexion{% endblock %} · CyberTron</title>
+<link rel="icon" href="{{ url_for('static', filename='img/favicon.png') }}">
+<script>!function(){try{var t=localStorage.getItem("dash26-theme"),e=window.matchMedia("(prefers-color-scheme: dark)").matches;document.documentElement.setAttribute("data-theme",t||(e?"dark":"light"))}catch(t){document.documentElement.setAttribute("data-theme","light")}}()</script>
+<link rel="stylesheet" href="{{ url_for('static', filename='adminator.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='cybertron.css') }}">
+</head>
+<body>
+<div class="auth-shell">
+  <aside class="auth-aside">
+    <div class="auth-brand"><div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12h6M12 9v6"/></svg></div><div class="name">CyberTron</div></div>
+    <div class="auth-aside-body">
+      <span class="auth-aside-eyebrow">Supervision SOC · laboratoire</span>
+      <h1>Un agent qui détecte, un humain qui décide.</h1>
+      <p>Détection hybride (signatures et apprentissage), playbooks sous validation humaine et journal d'audit scellé par hash SHA-256.</p>
+      <div class="auth-quote">Chaque décision est signée par un compte nominatif et scellée dans le journal d'audit.<div class="auth-quote-author"><div class="av">CT</div><div>Rôles : utilisateur, analyste, administrateur</div></div></div>
+    </div>
+    <div class="auth-aside-footer"><span>CyberTron · P2027-4</span><span>LABORATOIRE UNIQUEMENT</span></div>
+  </aside>
+  <main class="auth-main">
+    {% block top %}{% endblock %}
+    <div class="auth-card">
+      {% with msgs = get_flashed_messages(with_categories=true) %}
+      {% for cat, m in msgs %}<div class="alert {{ cat if cat in ('success','danger','warning','info') else 'info' }}" role="alert"><span class="ico">{{ icon('alert' if cat == 'danger' else 'info') }}</span><div>{{ m }}</div></div>{% endfor %}
+      {% endwith %}
+      {% block card %}{% endblock %}
+    </div>
+  </main>
+</div>
+<script src="{{ url_for('static', filename='cybertron.js') }}" defer></script>
+</body>
+</html>

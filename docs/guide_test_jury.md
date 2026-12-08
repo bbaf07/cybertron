@@ -163,7 +163,7 @@ Le modèle web (One-Class SVM) n'apprend **que le normal** : il ne connaît aucu
 
    ```bash
    python3 -m cybertron ecouter --suivre --depuis-fin   # console : incidents, décision, explication
-   streamlit run dashboard/app.py                        # tableau de bord (autre terminal)
+   python -m cybertron web                        # tableau de bord (autre terminal)
    ```
 
 2. Rejouer depuis VM1 les trois attaques du test 1. Attendu, pour chacune :

@@ -142,7 +142,7 @@ ssh -i ~/.ssh/cybertron_vm3 -o BatchMode=yes cybertron@192.168.20.2 sudo -n nft 
 ```
 
 Le tableau de bord exécute lui aussi des blocages (validation humaine, démo) : lancer `ecouter` **et**
-`streamlit` sous ce même utilisateur, qui lit la clé.
+`web` sous ce même utilisateur, qui lit la clé.
 
 ## Phase 3 — `config/settings.yaml` sur VM2
 
@@ -204,7 +204,7 @@ decision:
 2. VM2, deux terminaux :
    ```bash
    python3 -m cybertron ecouter --suivre --depuis-fin
-   streamlit run dashboard/app.py --server.address 192.168.20.1 --server.port 8501
+   python -m cybertron web --host 192.168.20.1 --port 8501
    ```
    Tableau de bord ouvert depuis `<IP_ADMIN>` : `http://192.168.20.1:8501`. « Suivre les nouvelles alertes » est activé tout seul.
 3. VM1 — injection SQL :
@@ -218,7 +218,7 @@ decision:
 
 ## Phase 6 — Blocage réel (`dry_run: false`) et déblocage
 
-`settings.yaml` : `dry_run: false`, puis relancer `ecouter` et `streamlit`. Pour chaque attaque :
+`settings.yaml` : `dry_run: false`, puis relancer `ecouter` et `web`. Pour chaque attaque :
 **attaque → contrôle du blocage → déblocage → contrôle de l'accès**.
 
 | # | Attaque depuis VM1 | Attendu dans CyberTron |

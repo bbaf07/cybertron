@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon, sev, suggest_input with context %}
+{% block content %}
+<section class="hero">
+  <div class="hero-text"><span class="eyebrow">Rapports · Export</span><h1 class="hero-title">Rapports <span class="accent">PDF</span></h1>
+    <p class="hero-sub">Tous les rapports se téléchargent en PDF (ou en Markdown) : synthèse globale, rapport post-incident, journal d'audit et rapports de mesures du modèle.</p></div>
+  <div class="hero-actions"><a class="btn btn--primary" href="{{ url_for('web.export_summary', ext='pdf') }}">{{ icon('download') }} Synthèse en PDF</a></div>
+</section>
+<div class="grid">
+  <section class="col-6 card" id="synthese">
+    <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Global</span><h2 class="card-title">Rapport de synthèse</h2></div></div>
+    <p class="muted">Indicateurs, répartition par gravité et par type, principaux incidents, décisions humaines, mesures du modèle et état de la chaîne d'audit ({{ n_inc }} incident(s)).</p>
+    <div class="btn-row"><a class="btn btn--primary" href="{{ url_for('web.export_summary', ext='pdf') }}">{{ icon('download') }} PDF</a><a class="btn btn--ghost" href="{{ url_for('web.export_summary', ext='md') }}">Markdown</a></div>
+  </section>
+  <section class="col-6 card" id="audit-pdf">
+    <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">{{ n_audit }} entrée(s)</span><h2 class="card-title">Journal d'audit</h2></div></div>
+    <form method="get" action="{{ url_for('web.export_audit_file', ext='pdf') }}" class="stack">
+      <div class="form-grid">
+        <div class="field"><label class="field-label" for="r_type">Type d'entrée</label><select class="select" id="r_type" name="type">{% for k, v in types.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+        <div class="field"><label class="field-label">Incident (facultatif)</label>{{ suggest_input('inc', 'incident', 'ex. INC-5BC1DA8F12') }}</div>
+      </div>
+      <div class="btn-row"><button class="btn btn--primary" type="submit">{{ icon('download') }} PDF</button>
+        <a class="btn btn--ghost" href="{{ url_for('web.export_audit_file', ext='csv') }}">CSV</a><a class="btn btn--ghost" href="{{ url_for('web.export_audit_file', ext='json') }}">JSON</a></div>
+    </form>
+  </section>
+  <section class="col-12 card" id="incidents-pdf">
+    <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Post-incident</span><h2 class="card-title">Rapport d'un incident</h2></div></div>
+    <form class="data-toolbar" onsubmit="var v=this.inc.value.trim();if(v){location.href='{{ url_for('web.index') }}export/incident/'+encodeURIComponent(v)+'.pdf'}return false">
+      <div class="data-toolbar-left"><div style="flex:1;max-width:380px">{{ suggest_input('inc', 'incident', 'Tapez un incident, une IP, un type d\'attaque…') }}</div><button class="btn btn--primary" type="submit">{{ icon('download') }} Télécharger le PDF</button></div></form>
+    <div class="table-scroll"><table class="data-table"><thead><tr><th>Gravité</th><th>Attaque</th><th>IP ou compte</th><th>Incident</th><th></th></tr></thead><tbody>
+      {% for i in recent %}<tr class="data-row"><td>{{ sev(i.severity) }}</td><td>{{ p.attack_label(i.attack_type) }}</td><td class="mono">{{ i.entity }}</td><td class="mono">{{ i.incident_id }}</td>
+        <td class="r"><a class="btn btn--soft-primary btn--sm" href="{{ url_for('web.export_incident', incident_id=i.incident_id, ext='pdf') }}">PDF</a> <a class="btn btn--ghost btn--sm" href="{{ url_for('web.export_incident', incident_id=i.incident_id, ext='md') }}">MD</a></td></tr>
+      {% else %}<tr><td colspan="5" class="empty">Aucun incident pour l'instant.</td></tr>{% endfor %}</tbody></table></div>
+    {% if n_inc > recent|length %}<p class="muted note">Les {{ recent|length }} plus urgents sont listés ; les autres se trouvent par la recherche ci-dessus.</p>{% endif %}
+  </section>
+  <section class="col-12 card" id="mesures-pdf">
+    <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Modèle</span><h2 class="card-title">Rapports de mesures et documents du projet</h2></div></div>
+    <div class="table-scroll"><table class="data-table"><thead><tr><th>Rapport</th><th>Fichier</th><th>Modifié le</th><th class="r">Taille</th><th></th></tr></thead><tbody>
+      {% for f in files %}<tr class="data-row"><td>{{ f.title }}</td><td class="mono">{{ f.name }}</td><td class="cell-date">{{ f.when }}</td><td class="r">{{ f.kb }} Ko</td>
+        <td class="r"><a class="btn btn--soft-primary btn--sm" href="{{ url_for('web.export_report', name=f.name[:-3], ext='pdf') }}">PDF</a> <a class="btn btn--ghost btn--sm" href="{{ url_for('web.export_report', name=f.name[:-3], ext='md') }}">MD</a></td></tr>
+      {% else %}<tr><td colspan="5" class="empty">Aucun rapport de mesures : lancez <code>python -m cybertron demo</code> ou <code>bilan</code>.</td></tr>{% endfor %}</tbody></table></div>
+  </section>
+</div>
+{% endblock %}

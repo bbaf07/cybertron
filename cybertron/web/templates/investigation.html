@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon, sev, status, suggest_input, csrf with context %}
+{% block content %}
+<section class="hero">
+  <div class="hero-text">
+    <span class="eyebrow">Supervision · Enquête</span>
+    <h1 class="hero-title">Dossier d'<span class="accent">enquête</span></h1>
+    <p class="hero-sub">{{ k.pending }} incident(s) attendent une décision humaine. L'alerte est immédiate ; la quarantaine et l'escalade restent verrouillées jusqu'à votre décision, signée et scellée dans le journal d'audit.</p>
+  </div>
+  <div class="hero-actions">
+    <a class="btn btn--ghost" href="{{ url_for('web.control') }}#incidents">{{ icon('back') }} File complète</a>
+    {% if focus %}<a class="btn btn--primary" href="{{ url_for('web.export_incident', incident_id=focus.incident_id, ext='pdf') }}">{{ icon('download') }} Rapport PDF</a>{% endif %}
+  </div>
+</section>
+
+<div class="grid split-4-8">
+  <section class="col-4 card" id="file">
+    <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">À valider d'abord</span><h2 class="card-title">Incidents <span class="badge">{{ total_shown }}</span></h2></div></div>
+    <div class="tabs pills" style="margin-bottom:12px">
+      <a class="tab {{ 'is-active' if flt == 'all' }}" href="{{ url_for('web.investigation', f='all', inc=focus.incident_id if focus) }}">Tous</a>
+      <a class="tab {{ 'is-active' if flt == 'pending' }}" href="{{ url_for('web.investigation', f='pending', inc=focus.incident_id if focus) }}">À valider</a>
+      <a class="tab {{ 'is-active' if flt == 'critical' }}" href="{{ url_for('web.investigation', f='critical', inc=focus.incident_id if focus) }}">Critiques</a>
+    </div>
+    {{ suggest_input('q', 'incident', 'Chercher un incident, une IP…', id='queueFilter') }}
+    <ul class="queue" id="queue">
+      {% for i in shown %}
+      <li><a class="q-item {{ 'is-current' if focus and i.incident_id == focus.incident_id }}" data-swap-link data-inc="{{ i.incident_id }}" style="--sev:{{ p.sev_color(i) }}"
+             href="{{ url_for('web.investigation', inc=i.incident_id, f=flt if flt != 'all') }}#dossier" data-filter="{{ i.incident_id }} {{ i.entity }} {{ p.attack_label(i.attack_type) }} {{ i.severity }}">
+        <b>{{ p.attack_label(i.attack_type) }}</b><small>{{ (i.first_event_ts or '')[11:16] }} · <span class="mono">{{ i.entity }}</span> · {{ i.severity }}</small>
+        {% if i.status == 'PENDING_HUMAN_VALIDATION' %}<em>● à valider</em>{% endif %}</a></li>
+      {% else %}<li class="muted">Aucun incident{% if flt != 'all' %} dans ce filtre{% endif %}.</li>{% endfor %}
+    </ul>
+  </section>
+
+  <div class="col-8 stack-lg" id="dossier" data-inc="{{ focus.incident_id if focus }}">
+  {% if not focus %}
+    <section class="card"><div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Dossier</span><h2 class="card-title">Aucun incident pour l'instant</h2></div></div>
+      <p class="muted">Faites avancer la journée simulée depuis <a href="{{ url_for('web.control') }}#live">le Contrôle</a>.</p></section>
+  {% else %}
+    {% set i = focus %}
+    <section class="card">
+      <div class="dossier-head">
+        <div><span class="eyebrow">Salle de contrôle / <span class="mono">{{ i.incident_id }}</span></span>
+          <h2 class="dossier-title">{{ p.headline(i) }}</h2>
+          <p class="muted">{{ p.attack_label(i.attack_type) }} · {{ i.event_count }} événements · détecté le {{ p.parse_ts(i.detected_at).strftime('%d/%m à %H:%M:%S') }} UTC · réponse en {{ '%.0f' % i.latency_ms }} ms</p></div>
+        <div class="dossier-tags">{{ sev(i.severity) }} {{ status(i.status) }}</div>
+      </div>
+      <ol class="chain" aria-label="Chaîne de traitement">{% for s in chain %}<li class="step {{ s.state }}"><b>{{ s.title }}</b><small>{{ s.sub }}</small></li>{% endfor %}</ol>
+    </section>
+
+    {% if i.status == 'PENDING_HUMAN_VALIDATION' %}
+    <section class="card decision" id="decision">
+      <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Validation humaine</span><h2 class="card-title">Votre décision</h2></div><span class="tag t-new">en attente</span></div>
+      <p class="muted">{{ locked }} jusqu'à votre décision, signée et scellée dans le journal d'audit.</p>
+      {% if is_analyst %}
+      <form method="post" action="{{ url_for('web.action_decide', incident_id=i.incident_id) }}" class="stack" data-swap>
+        {{ csrf() }}
+        <div class="choice" role="radiogroup" aria-label="Décision">{% for v, label in decisions.items() %}
+          <label class="check"><input type="radio" name="decision" value="{{ v }}" {{ 'checked' if loop.first }}><span class="box radio"></span> {{ label }}</label>{% endfor %}</div>
+        <div class="field"><label class="field-label" for="comment">Justification <span class="req">*</span></label>
+          <textarea class="textarea" id="comment" name="comment" required placeholder="Ce qui motive votre décision (obligatoire)"></textarea></div>
+        <div class="form-actions"><span class="spacer"></span><button class="btn btn--primary" type="submit">{{ icon('check') }} Enregistrer la décision</button></div>
+      </form>
+      {% else %}
+      <div class="alert warning"><span class="ico">{{ icon('lock') }}</span><div>Votre rôle ({{ role_label|lower }}) ne permet pas de décider. Demandez à un administrateur de vous donner le rôle d'analyste{% if is_admin %}{% endif %}.</div></div>
+      {% endif %}
+    </section>
+    {% endif %}
+
+    <div class="grid inner">
+      <section class="col-6 card">
+        <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Chronologie</span><h2 class="card-title">Ce qui s'est passé</h2></div></div>
+        <ul class="tl">{% for t in tl %}<li class="{{ t.kind }}"><div class="t">{{ p.short_ts(t.ts) }}</div>{{ t.text }}</li>{% endfor %}</ul>
+        {% if gauge %}<h3 class="sub-h">Où se place cet épisode pour le modèle</h3>
+          <p class="muted">Plus le point est à gauche du seuil, plus l'épisode est loin de l'activité normale apprise (score {{ md.score }}, modèle v{{ md.model_version }}).</p>{{ gauge }}{% endif %}
+      </section>
+      <section class="col-6 card">
+        <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Explication</span><h2 class="card-title">Explication de l'agent</h2></div></div>
+        <div class="expl">{{ i.explanation }}</div>
+        <div class="checks">{% for lbl, ok in checks %}<span class="{{ '' if ok else 'no' }}">{{ '✓' if ok else '·' }} {{ lbl }}</span>{% endfor %}</div>
+        <p class="muted note">{% if i.explanation_mode == 'llm' %}Rédigée par le LLM local (Ollama).{% else %}Rédigée par les modèles de phrases de secours ({{ (i.explanation_mode or '').replace('fallback:', '') }}).{% endif %} Le LLM explique, il ne choisit jamais la réponse.</p>
+      </section>
+      <section class="col-6 card">
+        <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Réponse</span><h2 class="card-title">Playbook</h2></div></div>
+        <dl class="peek">
+          <dt>Playbook</dt><dd>{{ pb.name }} ({{ i.playbook }})</dd><dt>Prévu</dt><dd>{{ pb.action }}</dd><dt>Exécuté</dt><dd>{{ i.action_taken }}</dd>
+          <dt>Confiance</dt><dd>{{ '%.2f' % i.confidence }}</dd>
+          {% if i.decision_mode %}<dt>Mode de décision</dt><dd>{{ i.decision_mode }} : {{ i.decision_reason }}</dd>{% endif %}
+          {% if i.decided_by %}<dt>Décision</dt><dd>{{ i.decision }} par {{ i.decided_by }} : {{ i.decision_comment }}</dd>{% endif %}
+          {% for t in tickets %}<dt>Ticket</dt><dd>{{ t.ticket_id }} ({{ t.priority }}) pour {{ t.assignee }}</dd>{% endfor %}
+          {% for n in sent %}<dt>Notification</dt><dd>{{ n.recipient }} · {{ p.short_ts(n.created_at) }}</dd>{% endfor %}
+        </dl>
+        <p class="muted note">{% if real %}Mode réel ({{ real }}) : les blocages sont exécutés sur la machine protégée, dans le réseau du laboratoire, hors liste blanche, et peuvent être annulés.{% else %}Toutes les actions sont simulées : rien n'est exécuté hors du laboratoire.{% endif %}</p>
+      </section>
+      <section class="col-6 card">
+        <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Mesures</span><h2 class="card-title">Valeurs observées</h2></div></div>
+        <div class="table-scroll"><table class="table"><thead><tr><th>Variable</th><th class="r">Observé</th><th class="r">Normal</th></tr></thead>
+          <tbody>{% for r in rows %}<tr><td>{{ r.var }}</td><td class="r mono">{{ r.val }}</td><td class="r mono">{{ r.norm }}</td></tr>{% else %}<tr><td colspan="3" class="empty">Aucune variable clé.</td></tr>{% endfor %}</tbody></table></div>
+      </section>
+    </div>
+
+    <section class="card">
+      <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Exports</span><h2 class="card-title">Rapport post-incident</h2></div></div>
+      <div class="btn-row">
+        <a class="btn btn--primary" href="{{ url_for('web.export_incident', incident_id=i.incident_id, ext='pdf') }}">{{ icon('download') }} Télécharger en PDF</a>
+        <a class="btn btn--ghost" href="{{ url_for('web.export_incident', incident_id=i.incident_id, ext='md') }}">{{ icon('download') }} Markdown</a>
+        <a class="btn btn--ghost" href="{{ url_for('web.audit', inc=i.incident_id) }}">{{ icon('shield') }} Entrées d'audit</a>
+      </div>
+      <details class="fold"><summary>Journal brut, copie exacte</summary><pre class="logpre">{{ raw_json }}</pre></details>
+      <details class="fold"><summary>Décisions récentes ({{ decided|length }})</summary>
+        <div class="table-scroll"><table class="table"><thead><tr><th>Compte</th><th>Résultat</th><th>Analyste</th><th>Décidé le (UTC)</th><th>Délai</th><th>Justification</th></tr></thead><tbody>
+        {% for x in decided %}<tr><td class="mono">{{ x.entity }}</td><td>{{ status(x.status) }}</td><td>{{ x.decided_by }}</td><td>{{ p.short_ts(x.decided_at) }}</td><td>{{ x.delay }}</td><td>{{ x.decision_comment }}</td></tr>
+        {% else %}<tr><td colspan="6" class="empty">Aucune décision pour l'instant.</td></tr>{% endfor %}</tbody></table></div></details>
+    </section>
+  {% endif %}
+  </div>
+</div>
+{% endblock %}

@@ -219,3 +219,10 @@ response:
 #   sudo: true              # sur VM3 : cybertron ALL=(root) NOPASSWD: /usr/sbin/nft, /usr/sbin/iptables
 #   target: {host: 192.168.20.2, user: cybertron, key_path: /home/cybertron/.ssh/cybertron_vm3, port: 22}
 #   whitelist: {ips: [192.168.20.1, 192.168.20.50], users: [root]}   # VM2 (CyberTron) et poste d'administration
+
+# Interface web (Flask + Adminator). allow_signup: false ferme l'inscription libre (le tout premier compte reste possible) ;
+# les comptes se créent alors par « python -m cybertron add-analyst » ou depuis la page Administration.
+web:
+  host: 127.0.0.1
+  port: 8501
+  allow_signup: true

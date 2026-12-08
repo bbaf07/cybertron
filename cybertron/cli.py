@@ -297,6 +297,34 @@ def cmd_report(cfg, args) -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(text, encoding="utf-8")
     print(f"Rapport écrit : {out}")
+    if getattr(args, "pdf", False):
+        from .pdf import markdown_to_pdf
+        pdf_out = out.with_suffix(".pdf")
+        pdf_out.write_bytes(markdown_to_pdf(text, f"Rapport post-incident {args.incident_id}"))
+        print(f"Rapport PDF écrit : {pdf_out}")
+    return 0
+
+
+def cmd_set_role(cfg, args) -> int:
+    from . import auth
+    store = Store(cfg["paths"]["database"], cfg["paths"]["audit_jsonl"])
+    try:
+        auth.set_role(cfg, args.name, args.role, "cli", store)
+    except ValueError as exc:
+        print(exc)
+        return 1
+    print(f"Rôle de {args.name} : {auth.ROLE_LABELS[args.role]}.")
+    return 0
+
+
+def cmd_web(cfg, args) -> int:
+    """Lance l'interface web (Flask). Pour la production : gunicorn "cybertron.web:create_app()" (un seul worker)."""
+    from .web import create_app
+    app = create_app(cfg)
+    host = args.host or cfg.get("web", {}).get("host", "127.0.0.1")
+    port = args.port or int(cfg.get("web", {}).get("port", 8501))
+    print(f"CyberTron : http://{host}:{port}  (Ctrl+C pour arrêter)")
+    app.run(host=host, port=port, threaded=True, debug=False)
     return 0
 
 
@@ -335,18 +363,21 @@ def cmd_add_analyst(cfg, args) -> int:
             print("Les deux mots de passe diffèrent : compte non créé.")
             return 1
     try:
-        name = auth.add_analyst(cfg, args.name, password, replace=args.replace)
+        name = auth.add_analyst(cfg, args.name, password, replace=args.replace,
+                                role="admin" if getattr(args, "admin", False) else "analyst")
     except ValueError as exc:
         print(exc)
         return 1
-    print(f"Compte analyste {name} {'mis à jour' if args.replace else 'créé'} ({auth.analysts_path(cfg)}).")
+    label = "administrateur" if getattr(args, "admin", False) else "analyste"
+    print(f"Compte {label} {name} {'mis à jour' if args.replace else 'créé'} ({auth.analysts_path(cfg)}).")
     return 0
 
 
 def cmd_list_analysts(cfg, args) -> int:
     from . import auth
-    names = auth.list_analysts(cfg)
-    print("\n".join(names) if names else "Aucun compte analyste : python -m cybertron add-analyst <nom>")
+    accounts = auth.list_accounts(cfg)
+    print("\n".join(f"{a['name']}\t{auth.ROLE_LABELS[a['role']]}" for a in accounts) if accounts
+          else "Aucun compte : python -m cybertron add-analyst <nom> --admin (ou inscrivez-vous sur la page web)")
     return 0
 
 
@@ -419,7 +450,7 @@ def cmd_inject(cfg, args) -> int:
             print(f"  {inc['incident_id']}  {inc['attack_type']:<17} {inc['severity']:<9} {inc['entity']:<16} "
                   f"{inc['trigger']:<10} {inc['playbook']} -> {inc['status']}")
     if r["incidents"]:
-        print("Détails et décisions dans le tableau de bord (streamlit run dashboard/app.py).")
+        print("Détails et décisions dans l'interface web (python -m cybertron web).")
     return 0
 
 
@@ -493,14 +524,19 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--details", action="store_true", help="afficher les commandes et leur annulation")
     p = sub.add_parser("annuler", help="annuler une action réelle (déblocage, déverrouillage)")
     p.add_argument("action_id"); p.add_argument("--operateur", required=True, help="nom inscrit dans l'audit")
-    p = sub.add_parser("report"); p.add_argument("incident_id")
+    p = sub.add_parser("report"); p.add_argument("incident_id"); p.add_argument("--pdf", action="store_true", help="écrire aussi le PDF")
     p = sub.add_parser("reset"); p.add_argument("--yes", action="store_true")
     sub.add_parser("demo")
     p = sub.add_parser("add-analyst", help="créer un compte analyste (mot de passe demandé)")
     p.add_argument("name"); p.add_argument("--replace", action="store_true", help="changer le mot de passe")
+    p.add_argument("--admin", action="store_true", help="créer un administrateur (qui attribue les rôles)")
     p.add_argument("--password-stdin", action="store_true", help="lire le mot de passe sur l'entrée standard")
     sub.add_parser("list-analysts")
     p = sub.add_parser("remove-analyst"); p.add_argument("name")
+    p = sub.add_parser("set-role", help="changer le rôle d'un compte (user, analyst, admin)")
+    p.add_argument("name"); p.add_argument("role", choices=("user", "analyst", "admin"))
+    p = sub.add_parser("web", help="lancer l'interface web (Adminator)")
+    p.add_argument("--host"); p.add_argument("--port", type=int)
     p = sub.add_parser("validate", help="validation croisée des réglages du One-Class SVM")
     p.add_argument("--selection", type=int, default=5, help="mondes simulés pour choisir")
     p.add_argument("--holdout", type=int, default=5, help="mondes simulés pour contrôler")
@@ -511,7 +547,8 @@ def main(argv: list[str] | None = None) -> int:
                 "run": cmd_run, "verify-audit": cmd_verify, "report": cmd_report, "reset": cmd_reset,
                 "demo": cmd_demo, "validate": cmd_validate, "bench": cmd_bench, "bilan": cmd_bilan, "inject": cmd_inject,
                 "ecouter": cmd_listen, "actions": cmd_actions, "annuler": cmd_rollback, "score": cmd_score,
-                "add-analyst": cmd_add_analyst, "list-analysts": cmd_list_analysts, "remove-analyst": cmd_remove_analyst}
+                "add-analyst": cmd_add_analyst, "list-analysts": cmd_list_analysts, "remove-analyst": cmd_remove_analyst,
+                "set-role": cmd_set_role, "web": cmd_web}
     return handlers[args.command](cfg, args)
 
 

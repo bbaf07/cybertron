@@ -41,7 +41,7 @@ jobs:
         run: python -m pytest -q
 
       - name: Vérifier que le tableau de bord se compile
-        run: python -m py_compile dashboard/app.py
+        run: python -m py_compile cybertron/web/__init__.py cybertron/web/routes.py
 
       - name: Démonstration complète (simulation, entraînement, mesure, adaptation)
         run: python -m cybertron demo

@@ -464,35 +464,6 @@ def test_cli_connecteur_desactive(tmp_path, capsys):
 
 
 # --------------------------------------------------------------------------- tableau de bord
-def test_tableau_de_bord_mode_connecteur_et_annulation(tmp_path, monkeypatch):
-    import streamlit as st
-    from streamlit.testing.v1 import AppTest
-
-    from cybertron import auth
-    st.cache_resource.clear()          # l'agent du tableau de bord est mis en cache : repartir de cette config
-    conf = _cli_cfg(tmp_path, response={"mode": "real", "dry_run": True})
-    monkeypatch.setenv("CYBERTRON_CONFIG", conf)
-    cfg = load_config(conf)
-    auth.add_analyst(cfg, "analyste.test", "Labo-Test-2026!")
-    store = Store(cfg["paths"]["database"], cfg["paths"]["audit_jsonl"])
-    act = ResponseExecutor(cfg, store).block_ip("10.10.10.66", None, "agent")
-    app = Path(__file__).resolve().parent.parent / "dashboard" / "app.py"
-    at = AppTest.from_file(str(app), default_timeout=120)
-    at.run()
-    assert not at.exception
-    text = " ".join(m.value for m in at.sidebar.markdown)
-    assert "Réponses : réel sur machine locale, essai à blanc" in text
-    assert "Connecteur : jamais lancé" in text
-    assert not [b for b in at.sidebar.button if b.label == "Annuler l'action"]      # réservé à l'analyste
-    at.sidebar.text_input[0].input("analyste.test")
-    at.sidebar.text_input[1].input("Labo-Test-2026!")
-    at.sidebar.button[0].click().run()
-    [b for b in at.sidebar.button if b.label == "Annuler l'action"][0].click().run()
-    assert not at.exception
-    assert Store(cfg["paths"]["database"]).get_real_action(act["action_id"])["rolled_back_by"] == "analyste.test"
-    st.cache_resource.clear()
-
-
 def test_reseau_interne_reglable_pour_dst_is_external(cfg):
     from cybertron.features import engine_from_config
     from cybertron.parser import parse_record

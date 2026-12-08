@@ -1,0 +1,18 @@
+{% extends "auth_base.html" %}
+{% from "macros.html" import icon, csrf with context %}
+{% block title %}Connexion{% endblock %}
+{% block top %}
+<div class="auth-main-top"><span></span>{% if signup_open %}<div class="switch-link">Pas de compte ? <a href="{{ url_for('web.signup') }}">Créer un compte</a></div>{% endif %}</div>
+{% endblock %}
+{% block card %}
+<h2>Bon retour</h2>
+<p class="sub">Connectez-vous pour valider des décisions et suivre les incidents.</p>
+<form class="auth-form" method="post" action="{{ url_for('web.signin') }}">
+  {{ csrf() }}<input type="hidden" name="next" value="{{ next }}">
+  <div class="field"><label class="field-label" for="username">Identifiant</label>
+    <div class="input-icon"><span class="ico">{{ icon('user') }}</span><input id="username" name="username" class="input" type="text" placeholder="ex. analyste.n1" autocomplete="username" autocapitalize="none" required autofocus></div></div>
+  <div class="field"><label class="field-label" for="password">Mot de passe</label>
+    <div class="input-icon"><span class="ico">{{ icon('lock') }}</span><input id="password" name="password" class="input" type="password" placeholder="••••••••" autocomplete="current-password" required></div></div>
+  <button class="btn btn--primary auth-submit" type="submit">Se connecter {{ icon('arrow') }}</button>
+</form>
+{% endblock %}

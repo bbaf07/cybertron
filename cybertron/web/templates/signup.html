@@ -1,0 +1,22 @@
+{% extends "auth_base.html" %}
+{% from "macros.html" import icon, csrf with context %}
+{% block title %}Créer un compte{% endblock %}
+{% block top %}
+<div class="auth-main-top"><span></span>{% if not first %}<div class="switch-link">Déjà inscrit ? <a href="{{ url_for('web.signin') }}">Se connecter</a></div>{% endif %}</div>
+{% endblock %}
+{% block card %}
+<h2>{{ 'Créer le premier compte' if first else 'Créer un compte' }}</h2>
+<p class="sub">{% if first %}Ce premier compte sera <strong>administrateur</strong> : c'est lui qui donnera le rôle d'analyste aux suivants.{% else %}Deux champs, c'est tout. Vous pourrez tout consulter ; un administrateur peut ensuite vous donner le rôle d'analyste.{% endif %}</p>
+<form class="auth-form" method="post" action="{{ url_for('web.signup') }}" id="signupForm" novalidate>
+  {{ csrf() }}
+  <div class="field"><label class="field-label" for="username">Identifiant</label>
+    <div class="input-icon"><span class="ico">{{ icon('user') }}</span><input id="username" name="username" class="input" type="text" placeholder="ex. analyste.n1" autocomplete="username" autocapitalize="none" minlength="3" maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{2,31}" required autofocus></div>
+    <div class="field-help">3 à 32 caractères : lettres, chiffres, point, tiret ou souligné.</div></div>
+  <div class="field"><label class="field-label" for="password">Mot de passe</label>
+    <div class="input-icon pw-wrap"><span class="ico">{{ icon('lock') }}</span><input id="password" name="password" class="input" type="password" placeholder="{{ min_length }} caractères au moins" autocomplete="new-password" minlength="{{ min_length }}" required data-strength>
+      <button type="button" class="pw-toggle" data-toggle-password="password" aria-label="Afficher le mot de passe">{{ icon('eye') }}</button></div>
+    <div class="progress thin" aria-hidden="true"><div class="progress-fill" id="pwBar" style="width:0"></div></div>
+    <div class="field-help" id="pwHelp">Pas de confirmation à retaper : utilisez l'œil pour vérifier ce que vous saisissez.</div></div>
+  <button class="btn btn--primary auth-submit" type="submit">Créer mon compte {{ icon('arrow') }}</button>
+</form>
+{% endblock %}

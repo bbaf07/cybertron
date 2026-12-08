@@ -1,7 +1,14 @@
-"""Comptes analystes : qui a le droit de signer une décision de quarantaine.
+"""Comptes et rôles : qui a le droit de signer une décision de quarantaine.
 
 Avant, l'identifiant de l'analyste était un simple champ texte : n'importe qui pouvait signer une
-décision au nom d'un autre. Désormais, chaque analyste a un compte protégé par un mot de passe.
+décision au nom d'un autre. Désormais, chaque compte est protégé par un mot de passe et porte un rôle :
+
+* ``user`` : consulte le tableau de bord, ne décide rien (rôle donné à toute inscription) ;
+* ``analyst`` : signe les décisions, qualifie les alertes, injecte des attaques, réentraîne le modèle ;
+* ``admin`` : fait tout ce que fait un analyste, et décide qui est analyste (page Administration).
+
+Le tout premier compte créé devient administrateur ; ensuite, seul un administrateur change les rôles.
+Les comptes créés avant l'introduction des rôles (sans champ ``role``) restent des analystes.
 
 * Les mots de passe ne sont jamais stockés : seulement une empreinte PBKDF2-SHA256 salée
   (600 000 itérations, sel aléatoire de 16 octets), comparée en temps constant.
@@ -25,13 +32,20 @@ from pathlib import Path
 from .store import utc_now
 
 ITERATIONS = 600_000
-MIN_PASSWORD_LENGTH = 10
+MIN_PASSWORD_LENGTH = 8
 MAX_FAILURES = 5
 LOCK_SECONDS = 300
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{2,31}$")
 
+ROLES = ("user", "analyst", "admin")
+ROLE_LABELS = {"user": "Utilisateur", "analyst": "Analyste", "admin": "Administrateur"}
+DEFAULT_ROLE = "user"
+LEGACY_ROLE = "analyst"          # comptes créés avant les rôles
+
+
 _failures: dict[str, list[float]] = {}
 _lock = threading.Lock()
+_file_lock = threading.RLock()
 
 
 def analysts_path(cfg: dict) -> Path:
@@ -61,8 +75,43 @@ def _load(cfg: dict) -> dict:
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 
 
+def _save(cfg: dict, accounts: dict) -> None:
+    path = analysts_path(cfg)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(accounts, indent=2), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _role(account: dict | None) -> str | None:
+    if account is None:
+        return None
+    return account.get("role") or LEGACY_ROLE
+
+
+def can_analyze(role: str | None) -> bool:
+    """Vrai pour qui peut signer une décision : analyste ou administrateur."""
+    return role in ("analyst", "admin")
+
+
+def role_of(cfg: dict, name: str) -> str | None:
+    """Rôle d'un compte (``None`` s'il n'existe pas)."""
+    return _role(_load(cfg).get((name or "").strip().lower()))
+
+
+def has_accounts(cfg: dict) -> bool:
+    return bool(_load(cfg))
+
+
+def list_accounts(cfg: dict) -> list[dict]:
+    """Tous les comptes, sans empreinte de mot de passe : identifiant, rôle, date de création."""
+    return [{"name": n, "role": _role(a), "created_at": a.get("created_at", "")}
+            for n, a in sorted(_load(cfg).items())]
+
+
 def list_analysts(cfg: dict) -> list[str]:
-    return sorted(_load(cfg))
+    """Identifiants des comptes qui peuvent signer une décision (analystes et administrateurs)."""
+    return sorted(n for n, a in _load(cfg).items() if can_analyze(_role(a)))
 
 
 def validate_name(name: str) -> str:
@@ -77,26 +126,80 @@ def validate_password(password: str) -> None:
         raise ValueError(f"Mot de passe trop court : {MIN_PASSWORD_LENGTH} caractères au moins.")
 
 
-def add_analyst(cfg: dict, name: str, password: str, replace: bool = False) -> str:
+def validate_role(role: str) -> str:
+    if role not in ROLES:
+        raise ValueError(f"Rôle inconnu : {role!r} (attendu : {', '.join(ROLES)}).")
+    return role
+
+
+def add_analyst(cfg: dict, name: str, password: str, replace: bool = False, role: str = "analyst") -> str:
+    """Crée un compte (rôle analyste par défaut : c'est la commande ``add-analyst``)."""
     name = validate_name(name)
     validate_password(password)
-    accounts = _load(cfg)
-    if name in accounts and not replace:
-        raise ValueError(f"Le compte {name} existe déjà.")
-    accounts[name] = {"password": hash_password(password), "created_at": utc_now()}
-    path = analysts_path(cfg)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(accounts, indent=2), encoding="utf-8")
-    os.replace(tmp, path)
+    validate_role(role)
+    with _file_lock:
+        accounts = _load(cfg)
+        if name in accounts and not replace:
+            raise ValueError(f"Le compte {name} existe déjà.")
+        accounts[name] = {"password": hash_password(password), "role": role, "created_at": utc_now()}
+        _save(cfg, accounts)
     return name
 
 
+def register(cfg: dict, name: str, password: str, store=None) -> tuple[str, str]:
+    """Inscription en libre-service : un identifiant et un mot de passe, rien d'autre.
+
+    Le premier compte du système devient administrateur (sinon personne ne pourrait attribuer de
+    rôles) ; les suivants sont de simples utilisateurs, qu'un administrateur promeut analystes.
+    Renvoie ``(identifiant, rôle)``.
+    """
+    with _file_lock:
+        role = DEFAULT_ROLE if _load(cfg) else "admin"
+        name = add_analyst(cfg, name, password, role=role)
+    _audit(store, name, "signup", f"compte créé en libre-service, rôle {role}", "account")
+    return name, role
+
+
+def _admins(accounts: dict) -> list[str]:
+    return [n for n, a in accounts.items() if _role(a) == "admin"]
+
+
+def set_role(cfg: dict, name: str, role: str, by: str, store=None) -> None:
+    """Un administrateur change le rôle d'un compte. Le dernier administrateur ne peut pas être rétrogradé."""
+    name = (name or "").strip().lower()
+    validate_role(role)
+    with _file_lock:
+        accounts = _load(cfg)
+        if name not in accounts:
+            raise ValueError(f"Aucun compte {name}.")
+        before = _role(accounts[name])
+        if before == "admin" and role != "admin" and _admins(accounts) == [name]:
+            raise ValueError("Impossible : c'est le dernier administrateur.")
+        accounts[name]["role"] = role
+        _save(cfg, accounts)
+    if before != role:
+        _audit(store, by, "role_change", f"rôle de {name} : {before} → {role}", "account")
+
+
+def delete_account(cfg: dict, name: str, by: str, store=None) -> None:
+    name = (name or "").strip().lower()
+    with _file_lock:
+        accounts = _load(cfg)
+        if name not in accounts:
+            raise ValueError(f"Aucun compte {name}.")
+        if _role(accounts[name]) == "admin" and _admins(accounts) == [name]:
+            raise ValueError("Impossible : c'est le dernier administrateur.")
+        accounts.pop(name)
+        _save(cfg, accounts)
+    _audit(store, by, "account_deleted", f"compte {name} supprimé", "account")
+
+
 def remove_analyst(cfg: dict, name: str) -> bool:
-    accounts = _load(cfg)
-    if accounts.pop((name or "").strip().lower(), None) is None:
-        return False
-    analysts_path(cfg).write_text(json.dumps(accounts, indent=2), encoding="utf-8")
+    with _file_lock:
+        accounts = _load(cfg)
+        if accounts.pop((name or "").strip().lower(), None) is None:
+            return False
+        _save(cfg, accounts)
     return True
 
 
@@ -120,10 +223,10 @@ def seconds_locked(name: str) -> int:
         return int(LOCK_SECONDS - (time.monotonic() - recent[-MAX_FAILURES])) + 1
 
 
-def _audit(store, key: str, decision: str, comment: str) -> None:
-    """Scelle la tentative de connexion dans le journal d'audit (chaîne SHA-256), si un journal est fourni."""
+def _audit(store, key: str, decision: str, comment: str, record_type: str = "login") -> None:
+    """Scelle une tentative de connexion ou un changement de compte dans le journal d'audit (chaîne SHA-256)."""
     if store is not None:
-        store.append_audit("login", None, operator=key[:64] or "(vide)", decision=decision, comment=comment)
+        store.append_audit(record_type, None, operator=key[:64] or "(vide)", decision=decision, comment=comment)
 
 
 def authenticate(cfg: dict, name: str, password: str, store=None) -> str | None:

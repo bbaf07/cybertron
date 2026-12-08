@@ -22,8 +22,9 @@ cd Documents\CyberTron\cybertron
 python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 .venv\Scripts\python -m cybertron demo          # simule, entraîne, mesure, réentraîne (≈ 15 s)
-.venv\Scripts\python -m cybertron add-analyst analyste.n1   # compte analyste (mot de passe demandé)
-.venv\Scripts\streamlit run dashboard\app.py    # tableau de bord : http://localhost:8501
+.venv\Scripts\python -m cybertron web           # interface web (Adminator) : http://localhost:8501
+# 1re visite : « Créer un compte » (le premier compte est administrateur). Hors navigateur :
+.venv\Scripts\python -m cybertron add-analyst votre.nom --admin
 ```
 
 Dans le tableau de bord, ouvrez la barre latérale des réglages (flèche en haut à gauche), connectez-vous avec
@@ -42,7 +43,7 @@ refusée ou bloquée) et chaque déconnexion est scellée dans le journal d'audi
 Le tableau de bord reprend l'identité des rapports du projet (palette teal, Cambria et Calibri, motif de
 circuits de la page de garde) en thème sombre, sur un fond animé (halos qui dérivent, grille de circuit qui
 défile) ; l'ambre signale ce qui attend une décision humaine. Lancé depuis ce dossier,
-il lit `.streamlit/config.toml` et n'écoute que sur `localhost`.
+il n'écoute que sur `localhost` (réglable dans `web:` de `config/settings.yaml`).
 
 Explications par LLM (facultatif) : installez [Ollama](https://ollama.com), puis `ollama pull llama3.2:3b`
 (environ 2 Go). Sans Ollama, les modèles de phrases prennent le relais automatiquement.
@@ -80,7 +81,7 @@ Pas besoin d'être développeur : les commandes ci-dessous se tapent dans un ter
 dossier du projet (sous Windows, précédez `python` de `.venv\Scripts\`).
 
 1. **Lancer.** La première fois, `python -m cybertron demo` prépare le laboratoire (journaux simulés,
-   modèle entraîné, mesures). Ensuite `streamlit run dashboard/app.py`, puis ouvrez
+   modèle entraîné, mesures). Ensuite `python -m cybertron web`, puis ouvrez
    http://localhost:8501 dans le navigateur.
 2. **Se connecter.** Créez une fois votre compte avec `python -m cybertron add-analyst votre.nom` (le mot
    de passe est demandé dans le terminal). Dans le tableau de bord, ouvrez la barre latérale (flèche en
@@ -323,7 +324,7 @@ journaux JSON ─► parser ─► features ─► signatures (R-BF-01, R-BF-02)
 | Validation croisée des réglages | `cybertron/validation.py` | §3.1 |
 | Comptes analystes | `cybertron/auth.py` | SF-05, SNF-02 |
 | Exports et rapport post-incident | `cybertron/report.py` | §7.4 |
-| Tableau de bord | `dashboard/app.py` | SF-05, SNF-04, §7.1 |
+| Interface web (Flask + Adminator) | `cybertron/web/` | SF-05, SNF-04, §7.1 |
 
 ### Détection
 

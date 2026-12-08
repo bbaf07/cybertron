@@ -79,3 +79,25 @@ le mode réel (point 10) ne s'active que par configuration, sur le réseau du la
 - Tests : `tests/test_reel.py` (42 tests : parseurs sur des extraits réels dans `tests/fixtures`,
   commandes exactes nftables, iptables et SSH avec exécution simulée, essai à blanc, refus liste blanche
   et hors labo, délai dépassé, annulation, audit, playbooks avec validation humaine, CLI, tableau de bord).
+
+## Interface web Adminator (remplace le tableau de bord Streamlit)
+- Frontend du template **Adminator** (barre latérale, barre du haut, cartes, thème clair / sombre) servi par Flask
+  (`cybertron/web/`, lancement `python -m cybertron web`, production : gunicorn, un seul worker). Les vues Contrôle,
+  Enquête, Analyse et Audit gardent leurs fonctions ; s'ajoutent Rapports, État du système et Administration.
+- **Responsive** : menu latéral en tiroir sur mobile, tableaux défilants, grilles qui s'empilent, cartes KPI en colonne.
+- **Boutons du haut et cartes cliquables** : chaque bouton ou carte mène à sa section (`#incidents`, `#inject`,
+  `/investigation?f=pending`, `/reports`, `/analysis#mesures`...) ; la cloche liste les validations en attente.
+- **Inscription simplifiée** : identifiant + mot de passe (8 caractères minimum, œil pour vérifier), connexion
+  automatique ensuite. Le premier compte est administrateur ; `web.allow_signup: false` ferme l'inscription libre.
+- **Rôles** `user` / `analyst` / `admin` : l'administrateur décide qui est analyste (page Utilisateurs et rôles,
+  ou `python -m cybertron set-role`). Seuls analystes et administrateurs signent les décisions, qualifient les alertes,
+  injectent des attaques, réentraînent et annulent des actions. Dernier admin protégé ; changements scellés dans l'audit.
+  Les comptes d'avant les rôles restent analystes.
+- **Export PDF** (reportlab) : rapport post-incident, synthèse globale, journal d'audit (filtrable), rapports de mesures ;
+  `python -m cybertron report INC-... --pdf` en ligne de commande.
+- **Autocomplétion** sur les barres de recherche : palette Ctrl K (pages, incidents, IP, comptes) et champs
+  incident / IP / compte des tables, de l'audit, des rapports et de l'administration.
+- Sécurité : jeton CSRF sur toute écriture, cookies HttpOnly / SameSite, en-têtes CSP, rôle relu à chaque requête.
+- Accueil du Contrôle façon Adminator (date en français, « Bon retour, <nom> », résumé chiffré) ; transitions de page,
+  barre de chargement, compteurs animés ; dans Enquête, un clic sur un incident (ou l'enregistrement d'une décision)
+  met à jour le seul dossier de droite, sans rechargement, et la liste reste en place avec son filtre.

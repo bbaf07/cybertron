@@ -170,34 +170,3 @@ def test_commande_inject(tmp_path, capsys):
     assert main(["--config", conf, "verify-audit"]) == 0
 
 
-def test_panneau_du_tableau_de_bord_reserve_a_l_analyste(tmp_path, monkeypatch):
-    from streamlit.testing.v1 import AppTest
-
-    from cybertron import auth
-    conf = _cli_cfg(tmp_path)
-    monkeypatch.setenv("CYBERTRON_CONFIG", conf)
-    auth.add_analyst(load_config(conf), "analyste.test", "Labo-Test-2026!")
-    at = AppTest.from_file(str(DEFAULT_FILE.parent.parent / "dashboard" / "app.py"), default_timeout=120)
-    at.run()
-    assert not at.exception
-    assert not [s for s in at.sidebar.selectbox if s.label == "Scénario"]       # invisible sans connexion
-    at.sidebar.text_input[0].input("analyste.test")
-    at.sidebar.text_input[1].input("Labo-Test-2026!")
-    at.sidebar.button[0].click().run()
-    assert at.session_state["analyst"] == "analyste.test"
-    [s for s in at.sidebar.selectbox if s.label == "Scénario"][0].select("exfiltration")
-    fields = {t.label: t for t in at.sidebar.text_input}
-    fields["IP source (facultatif)"].input("8.8.8.8")
-    [b for b in at.sidebar.button if b.label == "Injecter"][0].click().run()
-    assert any("refusée" in e.value for e in at.sidebar.error)
-    fields = {t.label: t for t in at.sidebar.text_input}
-    fields["IP source (facultatif)"].input("10.0.1.15")
-    [b for b in at.sidebar.button if b.label == "Injecter"][0].click().run()
-    assert not at.exception
-    assert any("8 événement(s) injecté(s), 1 incident(s)" in m.value for m in at.sidebar.markdown)
-    from cybertron.store import Store
-    cfg = load_config(conf)
-    store = Store(cfg["paths"]["database"])
-    rec = store.audit_records("injection")
-    assert rec and rec[-1]["human_operator_id"] == "analyste.test"
-    assert store.list_incidents()[0]["entity"] == "10.0.1.15"

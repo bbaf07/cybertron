@@ -1,0 +1,11 @@
+{% extends ("base.html" if user else "auth_base.html") %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}{{ self.card() }}{% endblock %}
+{% block card %}
+<div class="error-card" style="text-align:center">
+  <span class="error-eyebrow">Erreur {{ code }}</span>
+  <h2 class="error-title">{{ title }}</h2>
+  <p class="error-sub">{{ text }}</p>
+  <div class="error-actions"><a class="btn btn--primary" href="{{ url_for('web.control') if user else url_for('web.signin') }}">{{ 'Retour au tableau de bord' if user else 'Se connecter' }}</a></div>
+</div>
+{% endblock %}

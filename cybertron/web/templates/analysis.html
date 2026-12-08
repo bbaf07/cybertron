@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon, sev, suggest_input, csrf with context %}
+{% macro stat(label, a, b, note) %}<div class="stat-cell"><div class="stat-cell-label">{{ label }}</div><div class="stat-cell-value">{% if a != b %}<s class="muted">{{ p.pct(a) }}</s> {% endif %}{{ p.pct(b) }}</div><div class="muted">{{ note }}</div></div>{% endmacro %}
+{% block content %}
+<section class="hero">
+  <div class="hero-text"><span class="eyebrow">Supervision · Analyse</span><h1 class="hero-title">Analyse et <span class="accent">adaptation</span></h1>
+    <p class="hero-sub">Chronologie de la journée, mesures avant / après et boucle d'adaptation : vos retours corrigent le modèle, chaque réentraînement crée une version mesurée.</p></div>
+  <div class="hero-actions"><a class="btn btn--ghost" href="{{ url_for('web.reports') }}">{{ icon('file') }} Rapports PDF</a><a class="btn btn--primary" href="#adaptation">{{ icon('refresh') }} Adapter le modèle</a></div>
+</section>
+<div class="grid">
+  <section class="col-12 card" id="chronologie">
+    <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Journée</span><h2 class="card-title">Incidents de la journée</h2></div></div>
+    <p class="muted">Un point par incident, placé à l'heure du premier événement ; sa taille suit le nombre d'événements. Survolez-le pour le détail.</p>
+    {{ timeline }}
+    <div class="legend"><span><i style="background:var(--danger)"></i>critique</span><span><i style="background:var(--orange)"></i>élevé</span><span><i style="background:var(--warning)"></i>moyen</span><span><i style="background:var(--purple)"></i>en attente de validation</span></div>
+  </section>
+  <section class="col-6 card" id="mesures">
+    <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Avant / après</span><h2 class="card-title">Mesures du modèle</h2></div>
+      {% if is_analyst %}<form method="post" action="{{ url_for('web.action_evaluate') }}">{{ csrf() }}<button class="btn btn--ghost btn--sm" type="submit" {% if not can_measure %}disabled{% endif %} title="Rejoue la journée de test, jamais utilisée pour apprendre.">Mesurer le modèle actuel</button></form>{% endif %}</div>
+    {% if ba %}{% set f, l = ba %}
+    <div class="monthly-footer" style="grid-template-columns:repeat(3,1fr)">
+      {{ stat('Précision', f.get('precision'), l.get('precision'), ('%+.1f pts' % (100 * ((l.get('precision') or 0) - (f.get('precision') or 0)))).replace('.', ',')) }}
+      {{ stat('Faux positifs', f.get('false_positive_rate'), l.get('false_positive_rate'), '') }}
+      {{ stat('Rappel', f.get('recall'), l.get('recall'), 'stable' if f.get('recall') == l.get('recall') else '') }}
+    </div>
+    <p class="muted note">Valeur barrée : avant adaptation. Mesures sur la journée de test, jamais utilisée pour apprendre.</p>
+    {% else %}<p class="muted">Aucune mesure : lancez une évaluation.</p>{% endif %}
+  </section>
+  <section class="col-6 card" id="entites">
+    <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Événements suspects</span><h2 class="card-title">Entités les plus actives</h2></div></div>
+    <ul class="top5">{% for t in top %}<li><code>{{ t.entity }}</code><span class="bar"><i style="width:{{ '%.0f' % t.width }}%;background:{{ t.color }}"></i></span><b>{{ t.n }}</b></li>{% else %}<li class="muted">Rien pour l'instant.</li>{% endfor %}</ul>
+  </section>
+  <section class="col-12 card" id="heures">
+    <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Heure par heure</span><h2 class="card-title">Activité suspecte par heure</h2></div></div>
+    <p class="muted">Plus la case est foncée, plus il y a d'incidents à cette heure.</p><div class="table-scroll">{{ heat }}</div>
+  </section>
+
+  <section class="col-6 card" id="adaptation">
+    <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Adaptation</span><h2 class="card-title">Qualifier une alerte</h2></div></div>
+    {% if not is_analyst %}<div class="alert warning"><span class="ico">{{ icon('lock') }}</span><div>Réservé aux analystes.</div></div>
+    {% elif unlabeled %}
+    <form method="post" action="{{ url_for('web.action_label') }}" class="stack">{{ csrf() }}
+      <div class="field"><label class="field-label" for="lab_inc">Alerte</label>
+        <select class="select" id="lab_inc" name="incident">{% for i in unlabeled %}<option value="{{ i.incident_id }}">{{ p.attack_label(i.attack_type) }} · {{ i.entity }} · {{ i.severity }} · {{ i.incident_id }}</option>{% endfor %}</select></div>
+      <div class="choice"><label class="check"><input type="radio" name="label" value="false_positive" checked><span class="box radio"></span> Faux positif</label><label class="check"><input type="radio" name="label" value="true_positive"><span class="box radio"></span> Vraie attaque</label></div>
+      <div class="field"><label class="field-label" for="lab_c">Commentaire</label><input class="input plain" id="lab_c" name="comment" placeholder="Facultatif"></div>
+      <div class="form-actions"><span class="spacer"></span><button class="btn btn--primary" type="submit">Envoyer le retour</button></div></form>
+    {% else %}<p class="muted">Toutes les alertes ont déjà été qualifiées.</p>{% endif %}
+  </section>
+  <section class="col-6 card">
+    <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Adaptation</span><h2 class="card-title">Signaler une attaque manquée</h2></div></div>
+    {% if is_analyst %}
+    <form method="post" action="{{ url_for('web.action_missed') }}" class="stack">{{ csrf() }}
+      <div class="field"><label class="field-label" for="raw">Journaux JSON de l'attaque</label><textarea class="textarea mono" id="raw" name="raw" rows="4" placeholder='Une ligne par événement, ex. {"type": "auth", "timestamp": …}'></textarea></div>
+      <div class="field"><label class="field-label" for="mi_c">Ce que l'agent aurait dû voir</label><input class="input plain" id="mi_c" name="comment" placeholder="Facultatif"></div>
+      <div class="form-actions"><span class="spacer"></span><button class="btn btn--primary" type="submit">Ajouter l'exemple</button></div></form>
+    {% else %}<div class="alert warning"><span class="ico">{{ icon('lock') }}</span><div>Réservé aux analystes.</div></div>{% endif %}
+  </section>
+  <section class="col-12 card" id="modele">
+    <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Buffer de réentraînement</span><h2 class="card-title">Réentraîner le modèle</h2></div></div>
+    <div class="monthly-footer" style="grid-template-columns:repeat(3,1fr)">
+      <div class="stat-cell"><div class="stat-cell-label">Exemples normaux (faux positifs)</div><div class="stat-cell-value">{{ buffer.get('false_positive', 0) }}</div></div>
+      <div class="stat-cell"><div class="stat-cell-label">Exemples d'attaque (manquées)</div><div class="stat-cell-value">{{ buffer.get('false_negative', 0) }}</div></div>
+      <div class="stat-cell"><div class="stat-cell-label">Vraies attaques confirmées</div><div class="stat-cell-value">{{ buffer.get('true_positive', 0) }}</div></div>
+    </div>
+    {% if is_analyst %}<form method="post" action="{{ url_for('web.action_retrain') }}" class="btn-row">{{ csrf() }}<button class="btn btn--primary" type="submit" {% if not can_retrain %}disabled{% endif %} data-busy="Réentraînement, puis comparaison des deux versions…">{{ icon('refresh') }} Réentraîner le modèle</button></form>{% endif %}
+    <details class="fold"><summary>Historique des mesures ({{ evals|length }})</summary><div class="table-scroll"><table class="table"><thead><tr><th>Mesuré le</th><th>Mesure</th><th>Modèle</th><th class="r">Rappel</th><th class="r">Faux positifs</th><th class="r">Précision</th><th class="r">Réponse (ms)</th></tr></thead><tbody>
+      {% for e in evals %}<tr><td>{{ e.when }}</td><td>{{ e.name }}</td><td>v{{ e.v }}</td><td class="r">{{ e.recall }}</td><td class="r">{{ e.fpr }}</td><td class="r">{{ e.prec }}</td><td class="r">{{ e.lat }}</td></tr>{% else %}<tr><td colspan="7" class="empty">Aucune mesure.</td></tr>{% endfor %}</tbody></table></div></details>
+    <details class="fold"><summary>Versions du modèle ({{ registry|length }})</summary><div class="table-scroll"><table class="table"><thead><tr><th>Version</th><th>Promotion</th><th>Algorithme</th><th>Entraîné le</th><th class="r">Normaux ajoutés</th><th class="r">Attaques</th><th>Décision</th></tr></thead><tbody>
+      {% for r in registry %}<tr><td>v{{ r.v }}</td><td>{{ r.status }}</td><td>{{ r.algo }}</td><td>{{ r.at }}</td><td class="r">{{ r.fb }}</td><td class="r">{{ r.fn }}</td><td>{{ r.why }}</td></tr>{% else %}<tr><td colspan="7" class="empty">Aucune version enregistrée.</td></tr>{% endfor %}</tbody></table></div></details>
+    <p class="muted note">Les rapports de mesures avant / après se téléchargent en PDF dans <a href="{{ url_for('web.reports') }}#mesures-pdf">Rapports</a>.</p>
+  </section>
+</div>
+{% endblock %}
