@@ -7,6 +7,16 @@
   <div class="hero-actions"><a class="btn btn--ghost" href="#actions">{{ icon('refresh') }} Actions réelles</a><a class="btn btn--primary" href="{{ url_for('web.analysis') }}#modele">Réentraîner le modèle</a></div>
 </section>
 <div class="grid">
+  <section class="col-12 card" id="protection">
+    <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Réponse</span><h2 class="card-title">Protection CyberTron</h2></div></div>
+    {% if protection_on %}<p><span class="tag t-active">active</span> Les attaques sont détectées et la réponse est appliquée ({{ responder or 'simulée' }}).</p>
+    {% else %}<p><span class="tag t-old">désactivée</span> Mode transparent : aucune détection ni blocage, la machine ne fait que router le trafic.</p>{% endif %}
+    {% if is_analyst %}<form method="post" action="{{ url_for('web.action_protection') }}" class="stack">
+      {{ csrf() }}<input type="hidden" name="etat" value="{{ 'off' if protection_on else 'on' }}">
+      <p class="muted">{% if protection_on %}La désactivation arrête le moteur de détection et lève tous les blocages en cours.{% else %}La réactivation relance le moteur de détection ; les attaques passées pendant la pause sont ignorées.{% endif %}</p>
+      <div class="form-actions"><span class="spacer"></span><button class="btn btn--primary" type="submit">{% if protection_on %}{{ icon('pause') }} Désactiver (mode transparent){% else %}{{ icon('play') }} Réactiver la protection{% endif %}</button></div>
+    </form>{% else %}<span class="muted">analyste requis</span>{% endif %}
+  </section>
   <section class="col-6 card" id="etat">
     <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Composants</span><h2 class="card-title">Moteur de détection</h2></div></div>
     <dl class="peek">

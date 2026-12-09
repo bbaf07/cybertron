@@ -34,7 +34,7 @@ STATUS = {
 KINDS = {"detection": "Détection", "detection_update": "Mise à jour", "playbook_update": "Playbook",
          "human_decision": "Décision humaine", "feedback": "Retour analyste", "retrain": "Réentraînement",
          "injection": "Injection (labo)", "real_action": "Action réelle", "real_rollback": "Annulation d'action",
-         "login": "Connexion", "account": "Compte"}
+         "login": "Connexion", "account": "Compte", "protection": "Mode de protection"}
 VIEWS = [("control", "Contrôle"), ("investigation", "Enquête"), ("analysis", "Analyse"), ("audit", "Audit")]
 
 

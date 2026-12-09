@@ -3,8 +3,13 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import secrets
+import signal
+import subprocess
+import sys
+import time
 from datetime import datetime, timedelta
 from functools import wraps
 from pathlib import Path
@@ -499,7 +504,7 @@ AUDIT_TYPES = {"": "Tous les types", "detection": "Détections", "detection_upda
                "playbook_update": "Changements de playbook", "human_decision": "Décisions humaines",
                "feedback": "Retours analyste", "retrain": "Réentraînements", "injection": "Injections d'attaque",
                "real_action": "Actions réelles", "real_rollback": "Annulations d'action", "login": "Connexions",
-               "account": "Comptes et rôles"}
+               "account": "Comptes et rôles", "protection": "Mode de protection"}
 
 
 def _audit_filters() -> tuple[str, str]:
@@ -543,7 +548,7 @@ def system():
     return page("system.html", "system", ["Système", "État du système"], model=model, llm=h.llm_ok(),
                 responder=agent.responder.describe() if agent.responder else None, rejected=agent.parse_stats.rejected,
                 conn=conn, conn_when=P.short_ts(conn.get("updated_at")) if conn else "", sources=sources,
-                undoable=undoable, blocked=h.store.blocked_ips(), quarantined=h.store.quarantined_accounts(),
+                undoable=undoable, protection_on=bool(engine_pids()), blocked=h.store.blocked_ips(), quarantined=h.store.quarantined_accounts(),
                 tickets=h.store.tickets()[:20])
 
 
@@ -559,6 +564,106 @@ def action_rollback():
     else:
         flash(res["text"], "success")
     return redirect(url_for("web.system") + "#actions")
+
+
+# --------------------------------------------------------------------------- Mode transparent
+ECOUTER = ["-m", "cybertron", "ecouter", "--suivre", "--depuis-fin"]
+
+
+def engine_pids() -> list[int]:
+    """Processus Python du moteur de détection (cybertron ecouter), sans les shells qui l'ont lancé."""
+    try:
+        out = subprocess.run(["pgrep", "-f", "cybertron ecouter"], capture_output=True, text=True,
+                             timeout=5, check=False).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    pids = []
+    for p in out.split():
+        if not p.isdigit() or int(p) == os.getpid():
+            continue
+        try:
+            comm = Path(f"/proc/{p}/comm").read_text().strip()
+        except OSError:
+            continue
+        if comm.startswith("python"):
+            pids.append(int(p))
+    return pids
+
+
+def stop_engine() -> bool:
+    """Arrête le moteur (SIGTERM, puis SIGKILL après 3 s). Renvoie True s'il est bien arrêté."""
+    for sig, wait in ((signal.SIGTERM, 30), (signal.SIGKILL, 20)):
+        for pid in engine_pids():
+            try:
+                os.kill(pid, sig)
+            except (ProcessLookupError, PermissionError):
+                pass
+        for _ in range(wait):
+            if not engine_pids():
+                return True
+            time.sleep(0.1)
+    return not engine_pids()
+
+
+def start_engine() -> bool:
+    """Relance le moteur en suivant la fin du journal (ce qui s'est passé pendant la pause est ignoré).
+    Renvoie True s'il tourne toujours 2 s après le lancement."""
+    log = Path.home() / "logs" / "ecouter.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with open(log, "ab") as fh:
+        proc = subprocess.Popen([sys.executable, *ECOUTER], cwd=PROJECT_ROOT, stdout=fh, stderr=subprocess.STDOUT,
+                                stdin=subprocess.DEVNULL, start_new_session=True,
+                                env={**os.environ, "PYTHONUNBUFFERED": "1"})
+    time.sleep(2)
+    return proc.poll() is None
+
+
+ENGINE_LOCK = __import__("threading").Lock()   # deux clics simultanés ne lancent qu'un moteur
+
+
+@bp.route("/actions/protection", methods=["POST"])
+@analyst_required
+def action_protection():
+    h = hub()
+    back = url_for("web.system") + "#protection"
+    if request.form.get("etat") == "off":
+        with ENGINE_LOCK:
+            stopped = stop_engine()
+        lifted, failed = 0, 0
+        for a in h.store.real_actions():
+            if a["status"] != "executed":
+                continue
+            try:
+                with h.lock:                      # verrou pris action par action, comme action_rollback
+                    res = h.agent.rollback_action(a["action_id"], g.user)
+            except (KeyError, ValueError):
+                failed += 1
+                continue
+            if res.get("ok", True):
+                lifted += 1
+            else:
+                failed += 1
+        detail = (f"moteur de détection {'arrêté' if stopped else 'TOUJOURS ACTIF'}, {lifted} blocage(s) levé(s)"
+                  + (f", {failed} annulation(s) en échec" if failed else ""))
+        with h.lock:
+            h.store.append_audit("protection", operator=g.user, decision="désactivée",
+                                 comment=f"mode transparent : {detail}")
+        ok = stopped and not failed
+        flash(f"Protection désactivée (mode transparent) : {detail}."
+              + (" Les attaques passent." if ok else " Vérifiez État du système / Actions exécutées."),
+              "success" if ok else "danger")
+    else:
+        with ENGINE_LOCK:
+            running = bool(engine_pids()) or start_engine()
+        with h.lock:
+            h.store.append_audit("protection", operator=g.user, decision="activée" if running else "échec",
+                                 comment="moteur de détection relancé depuis la fin du journal" if running
+                                 else "le moteur de détection n'a pas démarré (voir ~/logs/ecouter.log)")
+        if running:
+            flash("Protection réactivée : les attaques sont de nouveau détectées et traitées.", "success")
+        else:
+            flash("Le moteur de détection n'a pas démarré : voir ~/logs/ecouter.log.", "danger")
+    return redirect(back)
 
 
 # --------------------------------------------------------------------------- Rapports et exports
