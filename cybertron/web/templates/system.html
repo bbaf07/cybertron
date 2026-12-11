@@ -13,7 +13,7 @@
     {% else %}<p><span class="tag t-old">désactivée</span> Mode transparent : aucune détection ni blocage, la machine ne fait que router le trafic.</p>{% endif %}
     {% if is_analyst %}<form method="post" action="{{ url_for('web.action_protection') }}" class="stack">
       {{ csrf() }}<input type="hidden" name="etat" value="{{ 'off' if protection_on else 'on' }}">
-      <p class="muted">{% if protection_on %}La désactivation arrête le moteur de détection et lève tous les blocages en cours.{% else %}La réactivation relance le moteur de détection ; les attaques passées pendant la pause sont ignorées.{% endif %}</p>
+      <p class="muted">{% if protection_on %}La désactivation arrête le moteur ET Suricata (mode transparent) et lève tous les blocages en cours.{% else %}La réactivation relance le moteur ET Suricata ; les attaques passées pendant la pause sont ignorées.{% endif %}</p>
       <div class="form-actions"><span class="spacer"></span><button class="btn btn--primary" type="submit">{% if protection_on %}{{ icon('pause') }} Désactiver (mode transparent){% else %}{{ icon('play') }} Réactiver la protection{% endif %}</button></div>
     </form>{% else %}<span class="muted">analyste requis</span>{% endif %}
   </section>

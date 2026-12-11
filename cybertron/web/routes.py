@@ -619,6 +619,17 @@ def start_engine() -> bool:
 
 
 ENGINE_LOCK = __import__("threading").Lock()   # deux clics simultanés ne lancent qu'un moteur
+PROTECT_UNITS = ("cybertron-moteur", "cybertron-ips")  # moteur de détection + Suricata (IPS inline)
+
+
+def _systemctl(action: str, unit: str) -> bool:
+    """start/stop d'un service via sudo (règle sudoers ciblée pour momo). True si succès."""
+    try:
+        r = subprocess.run(["sudo", "-n", "systemctl", action, unit],
+                           capture_output=True, text=True, timeout=30, check=False)
+        return r.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
 
 
 @bp.route("/actions/clear", methods=["POST"])
@@ -659,7 +670,10 @@ def action_protection():
     back = url_for("web.system") + "#protection"
     if request.form.get("etat") == "off":
         with ENGINE_LOCK:
-            stopped = stop_engine()
+            for _u in PROTECT_UNITS:
+                _systemctl("stop", _u)
+            time.sleep(1)
+            stopped = not engine_pids()
         lifted, failed = 0, 0
         for a in h.store.real_actions():
             if a["status"] != "executed":
@@ -674,7 +688,7 @@ def action_protection():
                 lifted += 1
             else:
                 failed += 1
-        detail = (f"moteur de détection {'arrêté' if stopped else 'TOUJOURS ACTIF'}, {lifted} blocage(s) levé(s)"
+        detail = (f"moteur + Suricata {'arrêtés' if stopped else 'TOUJOURS ACTIFS'}, {lifted} blocage(s) levé(s)"
                   + (f", {failed} annulation(s) en échec" if failed else ""))
         with h.lock:
             h.store.append_audit("protection", operator=g.user, decision="désactivée",
@@ -685,15 +699,18 @@ def action_protection():
               "success" if ok else "danger")
     else:
         with ENGINE_LOCK:
-            running = bool(engine_pids()) or start_engine()
+            for _u in PROTECT_UNITS:
+                _systemctl("start", _u)
+            time.sleep(2)
+            running = bool(engine_pids())
         with h.lock:
             h.store.append_audit("protection", operator=g.user, decision="activée" if running else "échec",
-                                 comment="moteur de détection relancé depuis la fin du journal" if running
-                                 else "le moteur de détection n'a pas démarré (voir ~/logs/ecouter.log)")
+                                 comment="moteur + Suricata relancés" if running
+                                 else "le moteur n'a pas démarré (voir journalctl -u cybertron-moteur)")
         if running:
-            flash("Protection réactivée : les attaques sont de nouveau détectées et traitées.", "success")
+            flash("Protection réactivée : Suricata et le moteur sont actifs, les attaques sont bloquées.", "success")
         else:
-            flash("Le moteur de détection n'a pas démarré : voir ~/logs/ecouter.log.", "danger")
+            flash("La protection n'a pas démarré : voir journalctl -u cybertron-moteur -u cybertron-ips.", "danger")
     return redirect(back)
 
 

@@ -254,7 +254,14 @@ class ResponseExecutor:
             return self._refused("block_ip", str(ip), incident_id, operator, str(exc))
         active = self.store.active_real_action("block_ip", ip, self.host, self.dry_run)
         if active:
-            return {**active, "text": f"IP {ip} déjà bloquée (action {active['action_id']})"}
+            # Le pare-feu a pu être vidé hors de CyberTron (reboot de la cible, flush) : on ré-applique
+            # la règle (idempotente, nft_setup fait flush+add) pour que l'IP soit réellement bloquée,
+            # même si la base la croyait déjà bloquée.
+            if not self.dry_run:
+                backend = self.firewall()
+                do, _ = self.block_commands(ip, backend)
+                self._execute(do)
+            return {**active, "text": f"IP {ip} déjà bloquée (action {active['action_id']}) — règle réappliquée"}
         backend = self.firewall()
         do, undo = self.block_commands(ip, backend)
         return self._act("block_ip", ip, incident_id, operator, backend, do, undo, f"IP {ip} bloquée")
