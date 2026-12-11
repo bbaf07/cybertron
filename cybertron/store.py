@@ -169,6 +169,16 @@ class Store:
         return self._rows(sql, params)
 
     # -------------------------------------------------------- actions labo
+    def clear_incidents(self) -> int:
+        """Efface les incidents et l'etat operationnel associe (blocages, tickets, notifications).
+        Conserve le journal d'audit inviolable, les modeles ML, les retours et les evaluations.
+        Renvoie le nombre d'incidents effaces."""
+        n = len(self.list_incidents())
+        for table in ("incidents", "tickets", "notifications",
+                      "blocked_ips", "quarantined_accounts", "locked_accounts"):
+            self._exec(f"DELETE FROM {table}")
+        return n
+
     def block_ip(self, ip: str, incident_id: str) -> None:
         self._exec("INSERT OR IGNORE INTO blocked_ips VALUES (?,?,?)", (ip, utc_now(), incident_id))
 

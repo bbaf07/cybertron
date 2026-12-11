@@ -621,6 +621,37 @@ def start_engine() -> bool:
 ENGINE_LOCK = __import__("threading").Lock()   # deux clics simultanés ne lancent qu'un moteur
 
 
+@bp.route("/actions/clear", methods=["POST"])
+@admin_required
+def action_clear():
+    """Vide le tableau de bord : leve les blocages actifs puis efface les incidents.
+    Conserve le journal d'audit, le modele ML et les comptes."""
+    h = hub()
+    back = url_for("web.control") + "#incidents"
+    lifted = failed = 0
+    for a in h.store.real_actions(status="executed"):
+        try:
+            with h.lock:
+                res = h.agent.rollback_action(a["action_id"], g.user)
+        except (KeyError, ValueError):
+            failed += 1
+            continue
+        if res.get("ok", True):
+            lifted += 1
+        else:
+            failed += 1
+    with h.lock:
+        n = h.store.clear_incidents()
+    detail = f"{n} incident(s) efface(s)"
+    if lifted:
+        detail += f", {lifted} blocage(s) leve(s)"
+    if failed:
+        detail += f", {failed} blocage(s) en echec"
+    flash(f"Tableau de bord vide : {detail}. Journal d'audit, modele ML et comptes conserves.",
+          "success" if not failed else "danger")
+    return redirect(back)
+
+
 @bp.route("/actions/protection", methods=["POST"])
 @analyst_required
 def action_protection():

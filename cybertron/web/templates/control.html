@@ -89,7 +89,7 @@
 
   <section class="col-12 card" id="incidents">
     <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">File d'incidents</span><h2 class="card-title">Toutes les alertes <span class="badge" id="rowCount">{{ total_shown }}</span></h2></div>
-      <a class="btn btn--ghost btn--sm" href="{{ url_for('web.export_audit_file', ext='pdf') }}">{{ icon('download') }} Audit PDF</a></div>
+      <a class="btn btn--ghost btn--sm" href="{{ url_for('web.export_audit_file', ext='pdf') }}">{{ icon('download') }} Audit PDF</a>{% if is_admin %}<form method="post" action="{{ url_for('web.action_clear') }}" class="inline" data-confirm="Effacer tous les incidents et lever les blocages ? Le journal d'audit et le modele ML sont conserves.">{{ csrf() }}<button class="btn btn--ghost btn--sm" type="submit">{{ icon('trash') }} Effacer tout</button></form>{% endif %}</div>
     <div class="data-toolbar">
       <div class="data-toolbar-left">
         <div style="flex:1;max-width:340px">{{ suggest_input('q', 'entity', 'Filtrer par IP, compte ou type d\'attaque…', id='tableFilter') }}</div>
