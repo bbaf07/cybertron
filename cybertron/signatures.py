@@ -45,6 +45,15 @@ XSS_PATTERNS = [
     r"\bjavascript\s*:",
     r"\bdocument\s*\.\s*(cookie|location|domain)\b",
 ]
+LFI_PATTERNS = [
+    r"\.\./",                              # traversee de repertoire ../
+    r"\.\.(%2f|%5c)",                      # ../ encode
+    r"/etc/(passwd|shadow|hosts)\b",        # fichiers systeme sensibles
+    r"\betc/passwd\b",
+    r"\b(boot\.ini|win\.ini)\b",
+    r"\bphp://(filter|input)\b",           # wrappers PHP
+    r"\bdata://",
+]
 DEFAULT_LOGIN_ATTEMPTS = 10
 
 
@@ -81,6 +90,8 @@ class SignatureEngine:
         self.wbf = rules.get("R-WEB-BF", {"enabled": True})
         self.sqli_patterns = [re.compile(p, re.IGNORECASE) for p in self.sqli.get("patterns") or SQLI_PATTERNS]
         self.xss_patterns = [re.compile(p, re.IGNORECASE) for p in self.xss.get("patterns") or XSS_PATTERNS]
+        self.lfi = rules.get("R-WEB-LFI", {"enabled": True})
+        self.lfi_patterns = [re.compile(p, re.IGNORECASE) for p in self.lfi.get("patterns") or LFI_PATTERNS]
 
     @staticmethod
     def _on(rule: dict) -> bool:
@@ -111,9 +122,10 @@ class SignatureEngine:
         found: list[Detection] = []
         values = self._values(f.get("query", ""))
         endpoint = f.get("endpoint", "")
-        for rule, attack, patterns, conf in (("R-WEB-SQLI", "sql_injection", self.sqli_patterns, 0.97),
-                                             ("R-WEB-XSS", "xss_reflected", self.xss_patterns, 0.95)):
-            if not self._on(self.sqli if rule == "R-WEB-SQLI" else self.xss):
+        for rule, attack, patterns, conf, cfg_rule in (("R-WEB-SQLI", "sql_injection", self.sqli_patterns, 0.97, self.sqli),
+                                             ("R-WEB-XSS", "xss_reflected", self.xss_patterns, 0.95, self.xss),
+                                             ("R-WEB-LFI", "file_inclusion", self.lfi_patterns, 0.96, self.lfi)):
+            if not self._on(cfg_rule):
                 continue
             hit = next(((v, p) for v in values for p in patterns if p.search(v)), None)
             if hit:

@@ -49,9 +49,9 @@
           <span>Rechercher un incident, une IP…</span><kbd class="kbd">Ctrl K</kbd>
         </button>
         <div class="dd-wrap">
-          <button class="icon-btn" data-dropdown aria-label="Validations en attente">{{ icon('bell') }}<span class="count danger" id="bellCount" {% if not pending_count %}hidden{% endif %}>{{ pending_count }}</span></button>
+          <button class="icon-btn" data-dropdown aria-label="Incidents récents">{{ icon('bell') }}<span class="count danger" id="bellCount" {% if not pending_count %}hidden{% endif %}>{{ pending_count }}</span></button>
           <div class="dd-menu" role="menu">
-            <div class="dd-head">{{ icon('bell') }} À valider par un humain</div>
+            <div class="dd-head">{{ icon('bell') }} Incidents récents</div>
             <div class="dd-list">
               {% for i in notifs %}
               <a class="dd-item" href="{{ url_for('web.investigation', inc=i.incident_id) }}#dossier">
@@ -59,7 +59,7 @@
                 <div class="dd-body"><div class="dd-text"><strong>{{ p.attack_label(i.attack_type) }}</strong> · {{ i.entity }}</div><div class="dd-time">{{ i.severity|upper }} · {{ p.short_ts(i.detected_at) }}</div></div>
               </a>
               {% else %}
-              <div class="dd-item"><div></div><div class="dd-body"><div class="dd-text">Rien en attente de validation.</div></div></div>
+              <div class="dd-item"><div></div><div class="dd-body"><div class="dd-text">Aucun incident récent.</div></div></div>
               {% endfor %}
             </div>
             <a class="dd-footer" href="{{ url_for('web.investigation', f='pending') }}">Voir toutes les validations →</a>

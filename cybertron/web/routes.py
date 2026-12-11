@@ -26,7 +26,7 @@ from ..ml import read_registry
 from ..parser import read_jsonl
 from ..pdf import markdown_to_pdf, table_to_pdf
 from ..pipeline import evaluate
-from ..playbooks import PENDING
+from ..playbooks import AUTO_EXECUTED, PENDING
 from ..report import ATTACK_FR, export_audit, incident_report, summary_report
 from . import present as P
 
@@ -68,8 +68,8 @@ def nav_for(role: str | None, endpoint: str | None) -> list[dict]:
 
 
 def notifications_for(h) -> dict:
-    pend = [i for i in P.ordered(incidents()) if i["status"] == PENDING]
-    return {"pending_count": len(pend), "notifs": pend[:5]}
+    opened = [i for i in P.ordered(incidents()) if i["status"] in (PENDING, AUTO_EXECUTED)]
+    return {"pending_count": len(opened), "notifs": opened[:5]}
 
 
 # --------------------------------------------------------------------------- accès

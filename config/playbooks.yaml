@@ -130,6 +130,9 @@ selection:
   - when: {attack_type: xss_reflected}
     playbook: PB-WEB-BLOCK
     reason: "signature certaine de XSS réfléchi ({trigger}) : menace rapide, blocage immédiat sans attente humaine"
+  - when: {attack_type: file_inclusion}
+    playbook: PB-WEB-BLOCK
+    reason: "signature certaine d'inclusion de fichier ({trigger}) : lecture de fichiers sensibles, blocage immédiat sans attente humaine"
   - when: {attack_type: brute_force, trigger: R-WEB-BF}
     playbook: PB-WEB-BLOCK
     reason: "force brute certaine sur la page de connexion ({trigger}) : blocage immédiat avant que le mot de passe soit trouvé"

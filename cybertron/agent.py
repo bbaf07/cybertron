@@ -135,7 +135,7 @@ class CyberTronAgent:
         truth = [f"{event.truth.get('label', 'normal')}|{event.truth.get('scenario_id', 'normal')}"] \
             if event.truth else None
         opened = self._open.get(key)
-        if opened and now - opened[1] <= self.cooldown:
+        if opened and now - opened[1] <= self.cooldown and self.store.get_incident(opened[0]):
             self._open[key] = (opened[0], now)
             self.store.touch_incident(opened[0], event.ts_iso, truth, vec)
             self._maybe_upgrade(opened[0], event, det)

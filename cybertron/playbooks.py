@@ -34,7 +34,7 @@ ESCALATED = "ESCALATED"
 
 SEVERITIES = ["Critique", "Élevé", "Moyen", "Faible"]
 ATTACK_TYPES = ["brute_force", "privilege_abuse", "abnormal_traffic", "sql_injection", "xss_reflected",
-                "web_anomaly"]
+                "web_anomaly", "file_inclusion"]
 AUTO, HUMAN = "automatique", "validation humaine"
 DEFAULT_FILE = Path(__file__).resolve().parent.parent / "config" / "playbooks.yaml"
 
@@ -290,6 +290,8 @@ def severity(attack_type: str, trigger: str, confidence: float) -> str:
         return "Critique"          # lecture ou modification de la base de données
     if attack_type == "xss_reflected":
         return "Élevé"             # vol de session des utilisateurs du site
+    if attack_type == "file_inclusion":
+        return "Critique"          # lecture de fichiers systeme sensibles (/etc/passwd)
     if attack_type == "web_anomaly":
         return "Critique" if confidence >= 0.9 else "Élevé" if confidence >= 0.75 else "Moyen"
     if attack_type == "brute_force":
@@ -421,7 +423,7 @@ class PlaybookRunner:
 
 ATTACK_SUMMARY = {"brute_force": "Force brute", "privilege_abuse": "Abus de privilèges",
                   "abnormal_traffic": "Trafic anormal", "sql_injection": "Injection SQL",
-                  "xss_reflected": "XSS réfléchi", "web_anomaly": "Anomalie web (ML)"}
+                  "xss_reflected": "XSS réfléchi", "web_anomaly": "Anomalie web (ML)", "file_inclusion": "Inclusion de fichier"}
 
 
 def _summary(incident: dict) -> str:

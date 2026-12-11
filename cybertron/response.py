@@ -282,6 +282,14 @@ class ResponseExecutor:
         res = {"status": "dry_run", "argv": self._wrap(action["rollback"]), "returncode": None, "output": ""} \
             if action["dry_run"] else self._execute(action["rollback"])
         ok = res["status"] in ("executed", "dry_run")
+        if not ok and action["kind"] == "block_ip" and any(
+                m in (res.get("output") or "")
+                for m in ("No such file or directory", "does not exist", "matching rule")):
+            # nftables a deja ete vide hors de CyberTron (reboot, flush) : la cible n'est plus
+            # bloquee, donc l'annulation a de fait reussi.
+            res["status"] = "executed"
+            res["output"] = ((res.get("output") or "") + " | cible deja debloquee : annulation consideree comme reussie").strip()
+            ok = True
         if ok:
             self.store.update_real_action(action_id, status="rolled_back", rolled_back_at=utc_now(),
                                           rolled_back_by=str(operator).strip())
