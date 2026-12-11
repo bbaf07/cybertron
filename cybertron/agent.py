@@ -241,8 +241,10 @@ class CyberTronAgent:
         old = self.playbooks.playbooks.get(inc["playbook"], {"steps": []})
         already = [s for s in old["steps"] if not s["requires_human"]]
         status, action = self.runner.trigger(inc, playbook=pb, skip=already)
-        if inc["status"] == PENDING and status != PENDING:
-            status = PENDING                     # une validation déjà demandée reste due
+        # Montée vers un playbook de confinement automatique (anomalie ML qui dépasse le seuil
+        # critique 90 -> PB-WEB-BLOCK) : le blocage devient immédiat, l'incident ne reste pas coincé
+        # en attente. On ne garde PENDING que si le nouveau playbook a lui-même une étape à valider
+        # (trigger() renvoie alors PENDING).
         taken = f"{inc['action_taken']} ; {action}" if action and action != "aucune action" else inc["action_taken"]
         if status == PENDING:
             mode = "validation humaine"
