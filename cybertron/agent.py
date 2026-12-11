@@ -14,6 +14,7 @@ Chaîne pour chaque événement ingéré :
 from __future__ import annotations
 
 import logging
+import re
 import time
 import uuid
 from pathlib import Path
@@ -56,6 +57,10 @@ class CyberTronAgent:
         self.cooldown = float(self.cfg.get("incidents", {}).get("cooldown_seconds", 600))
         self.sla = float(self.cfg.get("sla", {}).get("response_time_seconds", 5))
         self.parse_stats = ParseStats()
+        # Commandes de blocage lancees par CyberTron lui-meme (sudo nft/iptables du compte response.target.user) :
+        # deja tracees dans le journal d audit, elles ne doivent pas ouvrir d incident « abus de privileges ».
+        target = ((self.cfg.get("response") or {}).get("target") or {})
+        self.own_account = str(target.get("user") or "").lower() if self.responder is not None else ""
         self._open: dict[tuple[str, str], tuple[str, float]] = {}
         self.latencies_ms: list[float] = []
         self.counters = {"events": 0, "flagged": 0, "normal_events": 0, "normal_flagged": 0}
@@ -71,7 +76,18 @@ class CyberTronAgent:
             created.extend(self.process_batch(events[i:i + batch_size]))
         return created
 
+    _OWN_CMD = re.compile(r"^(sudo\s+(-n\s+)?)?(/usr)?(/s?bin/)?(nft|iptables)\b")
+
+    def _own_action(self, event: LogEvent) -> bool:
+        """Vrai pour une commande de pare-feu lancee par le compte de reponse de CyberTron."""
+        if not self.own_account or event.type != "privilege":
+            return False
+        user = str(event.fields.get("user") or event.raw.get("user") or "").lower()
+        cmd = str(event.fields.get("command") or event.raw.get("command") or "").strip()
+        return user == self.own_account and bool(self._OWN_CMD.match(cmd))
+
     def process_batch(self, events: list[LogEvent]) -> list[dict]:
+        events = [e for e in events if not self._own_action(e)]
         if not events:
             return []
         t_ingest = time.perf_counter()
