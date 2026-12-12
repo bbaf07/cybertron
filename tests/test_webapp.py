@@ -310,3 +310,23 @@ def test_enquete_change_le_dossier_sans_recharger_la_liste(web):
     other = b.c.get(f"/investigation?inc={ids[1]}", headers={"X-Requested-With": "fetch"}).get_data(as_text=True)
     assert 'id="dossier" data-inc="%s"' % ids[1] in other and other.count("data-swap-link") == len(ids)
     assert "data-swap" in other or "Rapport post-incident" in other
+
+
+def test_tableau_de_bord_graphes_et_schema(web):
+    app, cfg = web
+    b = Browser(app)
+    b.signup("chef")
+    _inject_demo(app, cfg)
+    html = b.get("/control").get_data(as_text=True)
+    for marker in ('id="schema"', "Comment CyberTron protège le serveur", 'class="viz pipeline"', "animateMotion",
+                   'id="activite"', "line-draw", 'id="repartition"', "donut-seg", 'id="types"', 'class="hbars"',
+                   'id="decisions"', 'id="performance"', 'class="ct-intro"'):
+        assert marker in html, marker
+
+
+def test_courbe_lissee_ne_passe_jamais_sous_zero():
+    from cybertron.web.present import _smooth
+    import re
+    d = _smooth([(0, 100), (10, 0), (20, 100), (30, 100), (40, 0)])
+    ys = [float(v) for v in re.findall(r"[\d.]+ ([\d.]+)", d)]
+    assert ys and max(ys) <= 100 and min(ys) >= 0

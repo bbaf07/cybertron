@@ -279,3 +279,25 @@
     }).catch(function () {});
   }, 8000);
 })();
+
+/* ---- animations d'arrivée : compteurs qui défilent, puis on coupe les animations d'entrée
+   pour que l'actualisation en direct ne refasse pas tout le spectacle ---- */
+(function () {
+  var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function countUp(el) {
+    var txt = (el.textContent || "").trim(), m = txt.match(/^(\d+(?:[.,]\d+)?)(.*)$/);
+    if (!m) return;
+    var target = parseFloat(m[1].replace(",", ".")), dec = (m[1].split(/[.,]/)[1] || "").length, sep = m[1].indexOf(",") > -1 ? "," : ".";
+    if (!target) return;
+    var t0 = null, dur = 1100;
+    function frame(t) {
+      if (t0 === null) t0 = t;
+      var k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+      el.textContent = (target * e).toFixed(dec).replace(".", sep) + m[2];
+      if (k < 1) requestAnimationFrame(frame); else el.textContent = txt;
+    }
+    requestAnimationFrame(frame);
+  }
+  if (!reduce) document.querySelectorAll(".kpi-value, [data-count]").forEach(countUp);
+  setTimeout(function () { document.body.classList.remove("ct-intro"); }, reduce ? 0 : 2600);
+})();

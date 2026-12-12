@@ -101,3 +101,16 @@ le mode réel (point 10) ne s'active que par configuration, sur le réseau du la
 - Accueil du Contrôle façon Adminator (date en français, « Bon retour, <nom> », résumé chiffré) ; transitions de page,
   barre de chargement, compteurs animés ; dans Enquête, un clic sur un incident (ou l'enregistrement d'une décision)
   met à jour le seul dossier de droite, sans rechargement, et la liste reste en place avec son filtre.
+
+## Tableau de bord : identité visuelle, graphiques et schéma animé
+- **Couleurs CyberTron** (bleu-vert, menthe, orange de la présentation) dans les deux thèmes : fond teinté au lieu
+  du blanc, barre latérale sombre, bandeau d'accueil en dégradé avec grille et « radar » animé, cartes arrondies.
+- **Schéma animé « Comment CyberTron protège le serveur »** : trafic entrant, signatures (Suricata), IA (One-Class SVM),
+  décision, riposte, serveur DVWA protégé et audit scellé, avec les chiffres de la journée en direct ; des paquets
+  verts traversent jusqu'au serveur, des rouges sont arrêtés à la riposte.
+- **Graphiques** : courbe des incidents par heure (tous et graves), anneau de gravité, barres par type d'attaque,
+  anneau des décisions de l'agent, précision / rappel / faux positifs avant et après adaptation.
+- Tout est en SVG ou HTML généré par `cybertron/web/present.py` : aucune bibliothèque JavaScript, fonctionne hors ligne.
+- **Animations** : cartes qui apparaissent en cascade, courbes qui se tracent, anneaux qui se remplissent, compteurs
+  qui défilent ; seulement au premier affichage (l'actualisation en direct ne les rejoue pas) et désactivées si le
+  système demande moins d'animations.

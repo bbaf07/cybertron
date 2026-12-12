@@ -51,6 +51,40 @@
     {% if not is_analyst %}<p class="muted note">{{ icon('lock') }} Lecture seule : seuls les analystes font avancer la journée simulée.</p>{% endif %}
   </section>
 
+  <section class="col-12 card card-schema" id="schema">
+    <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Vue d'ensemble · en direct</span><h2 class="card-title">Comment CyberTron protège le serveur</h2></div>
+      <span class="badge {{ 'b-live' if agent.responder else '' }}"><span class="dot-pulse"></span>{{ 'Mode réel' if agent.responder else 'Simulation' }}</span></div>
+    <p class="muted">Chaque requête traverse la chaîne de gauche à droite. Les points verts passent jusqu'au serveur ; les rouges sont repérés puis arrêtés par la riposte. Les chiffres suivent la journée en cours.</p>
+    {{ charts.pipeline }}
+  </section>
+
+  <section class="col-8 card" id="activite">
+    <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Activité de la journée</span><h2 class="card-title">Incidents par heure</h2></div>
+      <div class="legend"><span><i style="background:var(--primary)"></i>Tous</span><span><i style="background:var(--danger)"></i>Graves (critique, élevé)</span></div></div>
+    {{ charts.activity }}
+  </section>
+
+  <section class="col-4 card" id="repartition">
+    <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Gravité</span><h2 class="card-title">Répartition des incidents</h2></div></div>
+    {{ charts.severity }}
+  </section>
+
+  <section class="col-4 card" id="types">
+    <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Menaces</span><h2 class="card-title">Types d'attaque</h2></div></div>
+    {{ charts.attacks }}
+  </section>
+
+  <section class="col-4 card" id="decisions">
+    <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Réponse</span><h2 class="card-title">Décisions de l'agent</h2></div></div>
+    {{ charts.status }}
+  </section>
+
+  <section class="col-4 card" id="performance">
+    <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Apprentissage</span><h2 class="card-title">Performance du modèle</h2></div>
+      <a class="btn btn--ghost btn--sm" href="{{ url_for('web.analysis') }}#mesures">Détails</a></div>
+    {{ charts.perf }}
+  </section>
+
   <section class="col-6 card" id="flux">
     <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Qui vise quoi</span><h2 class="card-title">Flux suspects</h2></div></div>
     <p class="muted">Les 8 incidents les plus récents : qui agit, et ce qui est visé. L'épaisseur suit le nombre d'événements.</p>
@@ -74,18 +108,11 @@
     {% else %}<p class="muted">Aucun incident. {% if is_analyst %}Lancez la lecture en direct ci-dessus.{% else %}Un analyste doit lancer la journée simulée.{% endif %}</p>{% endif %}
   </section>
 
-  <section class="col-6 card" id="journal">
+  <section class="col-12 card" id="journal">
     <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">{{ log_src }}</span><h2 class="card-title">Journal brut</h2></div></div>
     <div class="logpre">{% for c, t in log %}<div class="{{ c }}">{{ t }}</div>{% else %}Aucune ligne pour l'instant.{% endfor %}</div>
   </section>
 
-  <section class="col-6 card" id="repartition">
-    <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Gravité</span><h2 class="card-title">Répartition des incidents</h2></div><span class="badge">{{ total }}</span></div>
-    {% if total %}
-    <div class="split" role="img" aria-label="Répartition par gravité">{% for s in p.SEV_ORDER if counts[s] %}<div style="width:{{ 100 * counts[s] / total }}%;background:{{ p.SEV_VAR[s] }}" title="{{ s }} : {{ counts[s] }}"></div>{% endfor %}</div>
-    <div class="legend">{% for s in p.SEV_ORDER %}<span><i style="background:{{ p.SEV_VAR[s] }}"></i>{{ s }} : {{ counts[s] }}</span>{% endfor %}</div>
-    {% else %}<p class="muted">Rien à répartir pour l'instant.</p>{% endif %}
-  </section>
 
   <section class="col-12 card" id="incidents">
     <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">File d'incidents</span><h2 class="card-title">Toutes les alertes <span class="badge" id="rowCount">{{ total_shown }}</span></h2></div>

@@ -270,7 +270,15 @@ def control():
         except ScenarioError as exc:
             flash(str(exc), "danger")
     counts = {s: sum(1 for i in incs if i["severity"] == s) for s in P.SEV_ORDER}
-    return page("control.html", "control", ["Supervision", "Contrôle"], k=k, ba=P.before_after(h.store), shown=shown[:200],
+    pipe = {"logs": agent.stream_pos, "sig": sum(1 for i in incs if i.get("detector") == "signature"),
+            "ml": sum(1 for i in incs if i.get("detector") != "signature"), "pending": k["pending"],
+            "blocked": sum(1 for i in incs if i["status"] in ("AUTO_EXECUTED", "EXECUTED")),
+            "audit": h.store.audit_count()}
+    ba = P.before_after(h.store)
+    charts = {"pipeline": P.pipeline_schema(pipe), "activity": P.activity_chart(incs),
+              "severity": P.severity_donut(counts, len(incs)), "status": P.status_donut(incs),
+              "attacks": P.attack_bars(incs), "perf": P.perf_bars(ba)}
+    return page("control.html", "control", ["Supervision", "Contrôle"], k=k, ba=ba, charts=charts, shown=shown[:200],
                 total_shown=len(shown), flt=flt, focus=focus, score=P.score_of(h.store, focus) if focus else {},
                 flow=P.flow_map(sorted(incs, key=lambda i: i["detected_at"] or "", reverse=True)),
                 log=[P.log_line(r) for r in raws], log_src=log_src, stream=_stream_info(agent),
