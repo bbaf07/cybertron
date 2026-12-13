@@ -114,3 +114,6 @@ le mode réel (point 10) ne s'active que par configuration, sur le réseau du la
 - **Animations** : cartes qui apparaissent en cascade, courbes qui se tracent, anneaux qui se remplissent, compteurs
   qui défilent ; seulement au premier affichage (l'actualisation en direct ne les rejoue pas) et désactivées si le
   système demande moins d'animations.
+- **Thème uniforme** : en mode clair, barre latérale et bandeau d'accueil sont clairs ; en mode sombre, tout est sombre.
+- **Responsive** vérifié sur smartphone (375 px), tablette portrait (768 px) et paysage (1024 px) pour toutes les pages :
+  aucun débordement ; sur tablette, les petits graphiques passent deux par deux et le schéma défile horizontalement.
