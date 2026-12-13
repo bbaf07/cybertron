@@ -121,4 +121,8 @@ le mode réel (point 10) ne s'active que par configuration, sur le réseau du la
   séparés par un filet, petites tailles de texte, boutons « doux », barre latérale blanche (clair) ou bleu nuit (sombre),
   page de connexion unie. Animations limitées aux transitions de couleur, au tracé des graphiques au premier affichage
   et au trajet des requêtes dans le schéma ; plus d'effets décoratifs (halo, radar, lueur, ondulation).
+- **Fusion des deux modèles Dastone** : barre latérale en aplat bleu-vert profond (comme le menu « navy »), page
+  quasi blanche, titre de page posé sur le fond sans encadré, libellés des indicateurs en petites capitales, barres des
+  types d'attaque d'une seule teinte. Chargement de toutes les pages : fine barre de progression en haut (aussi pendant
+  la navigation), apparition des blocs en cascade, chiffres qui montent ; moins d'une seconde, une seule fois.
 - Smartphone : les boutons du bandeau passent à la ligne au lieu d'être coupés.

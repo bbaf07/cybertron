@@ -138,22 +138,22 @@ ul.plain{list-style:none;margin:0;padding:0;display:grid;gap:8px}
    ===================================================================================================== */
 :root{--ct-font:Roboto,"Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;
  --ct-title:Poppins,"Segoe UI Semibold","Segoe UI",system-ui,sans-serif;--ct-r:4px;--ct-ease:.2s ease-out}
-:root[data-theme=light]{--bg-body:#f4f6fa;--bg-card:#fff;--bg-hover:#f6f8fb;--bg-muted:#f1f4f9;--t-base:#303e67;--t-muted:#8997bd;
+:root[data-theme=light]{--bg-body:#f7f9fc;--bg-card:#fff;--bg-hover:#f6f8fb;--bg-muted:#f1f4f9;--t-base:#303e67;--t-muted:#8997bd;
  --t-light:#a4abc5;--t-head:#2c3652;--border:#e3ebf6;--border-soft:#eaf0f9;--primary:#0b7a75;--primary-light:#11998f;
  --primary-dark:#086560;--primary-soft:rgba(11,122,117,.1);--primary-ring:rgba(11,122,117,.18);--overlay:#fff;
  --success:#03b26b;--success-soft:rgba(3,178,107,.1);--danger:#f5325c;--danger-soft:rgba(245,50,92,.1);--warning:#ffb822;
  --warning-soft:rgba(255,184,34,.12);--orange:#fd7e14;--orange-soft:rgba(253,126,20,.1);--purple:#6d81f5;--purple-soft:rgba(109,129,245,.1);
  --info:#12a4ed;--teal:#2bb3a6;--shadow-card:none;--shadow-md:0 3px 12px rgba(214,228,241,.9);
- --sb-bg:#fff;--sb-line:#e3ebf6;--sb-brand:#2c3652;--sb-text:#59678f;--sb-icon:#8997bd;--sb-label:#a4abc5;--sb-hover:#0b7a75;
- --sb-active:#0b7a75;--sb-active-bg:rgba(11,122,117,.08)}
-:root[data-theme=dark]{--bg-body:#0f1a2b;--bg-card:#15223a;--bg-hover:#1a2944;--bg-muted:#1a2944;--t-base:#c3cde0;--t-muted:#8494b5;
- --t-light:#5f6f8f;--t-head:#e6ecf6;--border:#22324e;--border-soft:#1d2c46;--primary:#3cc6b9;--primary-light:#5fd6cb;
- --primary-dark:#2aa99d;--primary-soft:rgba(60,198,185,.12);--primary-ring:rgba(60,198,185,.22);--overlay:#15223a;
+ --sb-bg:#0a5a60;--sb-line:#0a5a60;--sb-brand:#fff;--sb-text:rgba(255,255,255,.74);--sb-icon:rgba(255,255,255,.55);
+ --sb-label:rgba(255,255,255,.5);--sb-hover:#fff;--sb-active:#fff;--sb-active-bg:rgba(255,255,255,.12);--sb-accent:#7fe0d6}
+:root[data-theme=dark]{--bg-body:#0e171d;--bg-card:#152129;--bg-hover:#1b2a33;--bg-muted:#1b2a33;--t-base:#c3cde0;--t-muted:#8494b5;
+ --t-light:#5f6f8f;--t-head:#e6ecf6;--border:#24343e;--border-soft:#1e2d36;--primary:#3cc6b9;--primary-light:#5fd6cb;
+ --primary-dark:#2aa99d;--primary-soft:rgba(60,198,185,.12);--primary-ring:rgba(60,198,185,.22);--overlay:#152129;
  --success:#22c98a;--success-soft:rgba(34,201,138,.12);--danger:#ff5c7c;--danger-soft:rgba(255,92,124,.12);--warning:#ffc63f;
  --warning-soft:rgba(255,198,63,.12);--orange:#ff9a4a;--orange-soft:rgba(255,154,74,.12);--purple:#8b9bff;--purple-soft:rgba(139,155,255,.12);
  --info:#4cc0f5;--teal:#3cc6b9;--shadow-card:none;--shadow-md:0 3px 14px rgba(0,0,0,.35);
- --sb-bg:#0c213a;--sb-line:#0c213a;--sb-brand:#fff;--sb-text:#a9baca;--sb-icon:#7081b9;--sb-label:#8491b7;--sb-hover:#fff;
- --sb-active:#fff;--sb-active-bg:rgba(255,255,255,.06)}
+ --sb-bg:#0b3a40;--sb-line:#0b3a40;--sb-brand:#fff;--sb-text:rgba(255,255,255,.7);--sb-icon:rgba(255,255,255,.5);
+ --sb-label:rgba(255,255,255,.45);--sb-hover:#fff;--sb-active:#fff;--sb-active-bg:rgba(255,255,255,.1);--sb-accent:#5fd6cb}
 body{font-family:var(--ct-font);font-size:13px;color:var(--t-base);background:var(--bg-body)}
 h1,h2,h3,.card-title,.hero-title,.brand-name{font-family:var(--ct-title)}
 
@@ -161,27 +161,28 @@ h1,h2,h3,.card-title,.hero-title,.brand-name{font-family:var(--ct-title)}
 .d-sidebar{background:var(--sb-bg);border-right:1px solid var(--sb-line);box-shadow:none;width:240px}
 .d-sidebar .brand-name{color:var(--sb-brand);font-size:16px;font-weight:600;letter-spacing:0}
 .d-sidebar .brand-tag{color:var(--sb-label);font-family:var(--ct-font);letter-spacing:.02em}
-.d-sidebar .brand-logo{background:var(--primary);box-shadow:none;border-radius:6px}
+.d-sidebar .brand-logo{background:rgba(255,255,255,.14);box-shadow:none;border-radius:6px}
 .d-sidebar .nav-label{color:var(--sb-label);font-family:var(--ct-font);font-size:10px;letter-spacing:.5px}
 .d-sidebar .nav-link{color:var(--sb-text);font-size:13px;font-weight:400;border-radius:var(--ct-r);transition:color var(--ct-ease),background-color var(--ct-ease)}
 .d-sidebar .nav-link svg{color:var(--sb-icon);transition:color var(--ct-ease)}
 .d-sidebar .nav-link:hover,.d-sidebar .nav-link:hover svg{color:var(--sb-hover);background:transparent}
 .d-sidebar .nav-link.is-active{color:var(--sb-active);background:var(--sb-active-bg);box-shadow:none;font-weight:500}
-.d-sidebar .nav-link.is-active svg{color:var(--primary)}
+.d-sidebar .nav-link.is-active svg{color:var(--sb-accent)}
+.d-sidebar .nav-badge{background:rgba(255,255,255,.16);color:#fff}
 .d-sidebar .sidebar-footer{border-top-color:var(--sb-line)}
 .d-sidebar .workspace-name{color:var(--sb-brand)}.d-sidebar .workspace-role{color:var(--sb-label)}
 .workspace-avatar,.avatar{background:var(--primary)}
 
 /* barre du haut */
-.d-topbar{background:var(--bg-card);backdrop-filter:none;-webkit-backdrop-filter:none;border-bottom:1px solid var(--border);height:56px}
+.d-topbar{background:var(--bg-body);backdrop-filter:none;-webkit-backdrop-filter:none;border-bottom:0;height:56px}
 .crumbs .current{color:var(--t-head);font-weight:500}
 
 /* en-tête de page (bandeau d'accueil) : sobre, sur fond de page */
-.hero{background:var(--bg-card);border:1px solid var(--border);border-radius:var(--ct-r);box-shadow:none;padding:18px 20px;margin-bottom:16px;animation:none}
-.hero .eyebrow{color:var(--t-muted);font-family:var(--ct-font);letter-spacing:.04em}
-.hero .hero-title{color:var(--t-head);font-size:20px;font-weight:600;letter-spacing:0;margin-bottom:4px}
+.hero{background:transparent;border:0;border-radius:0;box-shadow:none;padding:2px 0 18px;margin-bottom:0;animation:none;align-items:flex-end}
+.hero .eyebrow{color:var(--t-muted);font-family:var(--ct-font);font-size:11px;letter-spacing:.04em}
+.hero .hero-title{color:var(--t-head);font-size:19px;font-weight:600;letter-spacing:0;margin:4px 0 4px}
 .hero .hero-title .accent{color:var(--primary)}
-.hero .hero-sub{color:var(--t-muted);font-size:13px}.hero .hero-sub strong{color:var(--primary);font-weight:500}
+.hero .hero-sub{color:var(--t-muted);font-size:13px;max-width:720px}.hero .hero-sub strong{color:var(--t-head);font-weight:500}
 
 /* boutons : style « doux » de Dastone */
 .btn{border-radius:var(--ct-r);font-size:12.5px;font-weight:500;padding:7px 12px;box-shadow:none;transition:color .15s ease-in-out,background-color .15s ease-in-out,border-color .15s ease-in-out}
@@ -196,10 +197,11 @@ h1,h2,h3,.card-title,.hero-title,.brand-name{font-family:var(--ct-title)}
 .kpi-card{background:var(--bg-card);border:1px solid var(--border);border-radius:var(--ct-r);box-shadow:none;padding:16px;gap:8px;animation:none}
 .kpi-card::before{display:none}
 .kpi-card:hover{transform:none;box-shadow:none;border-color:var(--border)}
-.kpi-label{color:var(--t-head);font-size:13px;font-weight:500}
+.kpi-label{color:var(--t-muted);font-size:11px;font-weight:500;text-transform:uppercase;letter-spacing:.04em}
 .kpi-value{color:var(--t-head);font-family:var(--ct-title);font-size:24px;font-weight:600;letter-spacing:0}
 .kpi-compare{color:var(--t-muted);font-size:12px;border-top:0;padding-top:0}
-.kpi-icon{border-radius:50%;width:36px;height:36px;box-shadow:none}
+.kpi-icon{border-radius:50%;width:36px;height:36px;box-shadow:none;background:color-mix(in srgb,currentColor 12%,transparent);color:inherit}
+.kpi-icon svg{color:inherit}
 
 /* cartes */
 .card{background:var(--bg-card);border:1px solid var(--border);border-radius:var(--ct-r);box-shadow:none;padding:0}
@@ -234,7 +236,8 @@ h1,h2,h3,.card-title,.hero-title,.brand-name{font-family:var(--ct-title)}
 .hbars li{display:grid;grid-template-columns:minmax(90px,130px) 1fr 30px;gap:10px;align-items:center;font-size:12.5px}
 .hbars b{text-align:right;font-weight:500}
 .hb-track{display:block;height:6px;border-radius:3px;background:var(--bg-muted);overflow:hidden}
-.hb-track i{display:block;height:100%;border-radius:3px;background:var(--primary);transform-origin:left}
+.hb-track i{display:block;height:100%;border-radius:3px;background:var(--primary)!important;transform-origin:left}
+.hbars li:nth-child(2) .hb-track i{opacity:.8}.hbars li:nth-child(3) .hb-track i{opacity:.65}.hbars li:nth-child(n+4) .hb-track i{opacity:.5}
 .hb-track i.before{background:var(--t-light);opacity:.6}
 .pb-head{display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px}.pb-head b{font-weight:500}
 .pb-head .up{color:var(--success)}.pb-head .down{color:var(--danger)}
@@ -280,8 +283,24 @@ h1,h2,h3,.card-title,.hero-title,.brand-name{font-family:var(--ct-title)}
 .viz-flow{animation:none;opacity:.7}
 
 /* page de connexion : panneau gauche uni bleu nuit, comme la barre latérale sombre */
-.auth-aside{background:#0c213a;color:#fff}
+.auth-aside{background:#0a5a60;color:#fff}
 .auth-aside::before,.auth-aside::after{display:none}
 .auth-quote{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);border-radius:var(--ct-r);backdrop-filter:none}
 .auth-main{background:var(--bg-body)}
 .auth-card .btn,.auth-submit{border-radius:var(--ct-r)}
+
+/* =====================================================================================================
+   Chargement des pages (toutes) : barre de progression fine en haut, apparition des blocs de haut en bas,
+   chiffres qui montent. Courts (moins d'une seconde), une seule fois, et désactivés si l'utilisateur
+   demande moins d'animations.
+   ===================================================================================================== */
+#ct-progress{position:fixed;top:0;left:0;height:2px;width:0;background:var(--primary);z-index:2000;opacity:1;
+ transition:width .35s ease-out,opacity .3s ease .2s;pointer-events:none}
+#ct-progress.run{width:82%;transition:width 6s cubic-bezier(.1,.6,.2,1)}
+#ct-progress.done{width:100%;opacity:0}
+.ct-intro .hero,.ct-intro .kpi-grid>*,.ct-intro .grid>*{animation:ct-up .5s cubic-bezier(.2,.7,.2,1) both;animation-delay:calc(var(--i,0) * 55ms)}
+@keyframes ct-up{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.ct-intro .d-sidebar .nav-link{animation:ct-fade .4s ease-out both;animation-delay:calc(var(--i,0) * 35ms)}
+.ct-intro .viz:not(.pipeline) circle:not(.donut-seg){animation:ct-fade .5s ease-out .35s both}
+@keyframes ct-fade{from{opacity:0}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){#ct-progress{display:none}.ct-intro *{animation:none!important}}

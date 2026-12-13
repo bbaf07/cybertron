@@ -280,9 +280,46 @@
   }, 8000);
 })();
 
-/* ---- animations d'arrivée (premier affichage seulement) : on retire la classe ensuite, pour que
-   l'actualisation en direct ne rejoue pas le tracé des graphiques ---- */
+/* ---- chargement : barre de progression, apparition en cascade, chiffres qui montent ----
+   La classe ct-intro n'existe qu'au premier affichage : l'actualisation en direct ne rejoue rien. */
 (function () {
   var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  setTimeout(function () { document.body.classList.remove("ct-intro"); }, reduce ? 0 : 1600);
+  var bar = document.createElement("div");
+  bar.id = "ct-progress";
+  document.body.appendChild(bar);
+  requestAnimationFrame(function () { bar.className = "done"; });
+  function start() { bar.className = ""; void bar.offsetWidth; bar.className = "run"; }
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest && e.target.closest("a[href]");
+    if (!a || e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || a.target) return;
+    var h = a.getAttribute("href");
+    if (!h || h.charAt(0) === "#" || a.hasAttribute("download") || /\.(pdf|csv|json|md)(\?|$)/.test(h)) return;
+    if (a.origin === location.origin) start();
+  });
+  document.addEventListener("submit", function (e) { if (!e.defaultPrevented) start(); });
+  window.addEventListener("pageshow", function () { bar.className = "done"; });
+
+  var n = 0;
+  document.querySelectorAll(".hero, .kpi-grid > *, .grid > *").forEach(function (el) {
+    var top = el.getBoundingClientRect().top;
+    el.style.setProperty("--i", top < window.innerHeight ? n++ : 0);
+  });
+  document.querySelectorAll(".d-sidebar .nav-link").forEach(function (el, k) { el.style.setProperty("--i", k); });
+
+  function countUp(el) {
+    var txt = el.textContent.trim(), m = txt.match(/^(\d+(?:[.,]\d+)?)(.*)$/);
+    if (!m) return;
+    var sep = m[1].indexOf(",") >= 0 ? "," : ".", target = parseFloat(m[1].replace(",", "."));
+    var dec = (m[1].split(/[.,]/)[1] || "").length, t0 = performance.now();
+    if (!target) return;
+    (function frame(t) {
+      var k = Math.min(1, (t - t0) / 700), e = 1 - Math.pow(1 - k, 3);
+      el.textContent = (target * e).toFixed(dec).replace(".", sep) + m[2];
+      if (k < 1) requestAnimationFrame(frame); else el.textContent = txt;
+    })(t0);
+  }
+  if (!reduce) document.querySelectorAll(".kpi-value, .stat-cell-value").forEach(function (el) {
+    if (!el.children.length) countUp(el);
+  });
+  setTimeout(function () { document.body.classList.remove("ct-intro"); }, reduce ? 0 : 2000);
 })();
