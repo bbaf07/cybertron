@@ -128,6 +128,6 @@ le mode réel (point 10) ne s'active que par configuration, sur le réseau du la
 - **Menu réductible** : bouton dans la barre du haut (ordinateur) qui réduit le menu à une colonne d'icônes ; le choix
   est mémorisé. Tablette : colonne d'icônes ; smartphone : tiroir.
 - **Tableau de bord réorganisé** : sous les indicateurs viennent directement la courbe des incidents et la répartition,
-  puis le schéma de protection, puis types d'attaque, décisions et performance ; la journée simulée, les flux, la file
-  d'incidents et le journal suivent. Les boutons d'action sont à droite du titre.
+  puis types d'attaque, décisions et performance ; viennent ensuite les flux, la file d'incidents, la journée simulée,
+  le schéma de protection et le journal. Les boutons d'action sont à droite du titre.
 - Smartphone : les boutons du bandeau passent à la ligne au lieu d'être coupés.

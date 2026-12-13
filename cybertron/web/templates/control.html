@@ -47,13 +47,6 @@
     {{ charts.severity }}
   </section>
 
-  <section class="col-12 card card-schema" id="schema">
-    <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Vue d'ensemble · en direct</span><h2 class="card-title">Comment CyberTron protège le serveur</h2></div>
-      <span class="badge {{ 'b-live' if agent.responder else '' }}"><span class="dot-pulse"></span>{{ 'Mode réel' if agent.responder else 'Simulation' }}</span></div>
-    <p class="muted">Chaque requête traverse la chaîne de gauche à droite. Les points verts passent jusqu'au serveur ; les rouges sont repérés puis arrêtés par la riposte. Les chiffres suivent la journée en cours.</p>
-    {{ charts.pipeline }}
-  </section>
-
   <section class="col-4 card" id="types">
     <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Menaces</span><h2 class="card-title">Types d'attaque</h2></div></div>
     {{ charts.attacks }}
@@ -68,21 +61,6 @@
     <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Apprentissage</span><h2 class="card-title">Performance du modèle</h2></div>
       <a class="btn btn--ghost btn--sm" href="{{ url_for('web.analysis') }}#mesures">Détails</a></div>
     {{ charts.perf }}
-  </section>
-
-  <section class="col-12 card" id="live">
-    <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Flux simulé</span><h2 class="card-title">Journée simulée</h2></div>
-      <span class="badge" id="liveBadge">En pause</span></div>
-    <div class="live-controls">
-      <label class="switch"><input type="checkbox" id="liveToggle" {% if not is_analyst or stream.done %}disabled{% endif %}><span class="track"></span> Lecture en direct</label>
-      <select class="select" id="liveSpeed" aria-label="Vitesse" {% if not is_analyst %}disabled{% endif %}>{% for s in speeds %}<option {{ 'selected' if s == 'Normale' }}>{{ s }}</option>{% endfor %}</select>
-      <select class="select" id="batchSize" aria-label="Taille du lot manuel" {% if not is_analyst %}disabled{% endif %}>{% for n in (100, 500, 2000, 5000) %}<option value="{{ n }}" {{ 'selected' if n == 500 }}>{{ n }} lignes</option>{% endfor %}</select>
-      <button class="btn btn--ghost" id="batchBtn" type="button" {% if not is_analyst or stream.done %}disabled{% endif %}>Ingérer un lot</button>
-      <button class="btn btn--ghost" id="allBtn" type="button" {% if not is_analyst or stream.done %}disabled{% endif %}>Tout ingérer</button>
-    </div>
-    <div class="live-progress"><div class="progress"><div class="progress-fill" id="liveBar" style="width:{{ '%.1f' % stream.pct }}%"></div></div>
-      <span id="liveText">{{ stream.pos }} / {{ stream.total }} journaux{% if stream.last_ts %} · {{ stream.last_ts }}{% endif %}</span></div>
-    {% if not is_analyst %}<p class="muted note">{{ icon('lock') }} Lecture seule : seuls les analystes font avancer la journée simulée.</p>{% endif %}
   </section>
 
   <section class="col-6 card" id="flux">
@@ -141,6 +119,28 @@
       </table>
     </div>
     {% if total_shown > shown|length %}<p class="muted note">{{ total_shown - shown|length }} incident(s) plus ancien(s) non affichés : utilisez le journal d'audit ou les rapports PDF.</p>{% endif %}
+  </section>
+
+  <section class="col-12 card" id="live">
+    <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Flux simulé</span><h2 class="card-title">Journée simulée</h2></div>
+      <span class="badge" id="liveBadge">En pause</span></div>
+    <div class="live-controls">
+      <label class="switch"><input type="checkbox" id="liveToggle" {% if not is_analyst or stream.done %}disabled{% endif %}><span class="track"></span> Lecture en direct</label>
+      <select class="select" id="liveSpeed" aria-label="Vitesse" {% if not is_analyst %}disabled{% endif %}>{% for s in speeds %}<option {{ 'selected' if s == 'Normale' }}>{{ s }}</option>{% endfor %}</select>
+      <select class="select" id="batchSize" aria-label="Taille du lot manuel" {% if not is_analyst %}disabled{% endif %}>{% for n in (100, 500, 2000, 5000) %}<option value="{{ n }}" {{ 'selected' if n == 500 }}>{{ n }} lignes</option>{% endfor %}</select>
+      <button class="btn btn--ghost" id="batchBtn" type="button" {% if not is_analyst or stream.done %}disabled{% endif %}>Ingérer un lot</button>
+      <button class="btn btn--ghost" id="allBtn" type="button" {% if not is_analyst or stream.done %}disabled{% endif %}>Tout ingérer</button>
+    </div>
+    <div class="live-progress"><div class="progress"><div class="progress-fill" id="liveBar" style="width:{{ '%.1f' % stream.pct }}%"></div></div>
+      <span id="liveText">{{ stream.pos }} / {{ stream.total }} journaux{% if stream.last_ts %} · {{ stream.last_ts }}{% endif %}</span></div>
+    {% if not is_analyst %}<p class="muted note">{{ icon('lock') }} Lecture seule : seuls les analystes font avancer la journée simulée.</p>{% endif %}
+  </section>
+
+  <section class="col-12 card card-schema" id="schema">
+    <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Vue d'ensemble · en direct</span><h2 class="card-title">Comment CyberTron protège le serveur</h2></div>
+      <span class="badge {{ 'b-live' if agent.responder else '' }}"><span class="dot-pulse"></span>{{ 'Mode réel' if agent.responder else 'Simulation' }}</span></div>
+    <p class="muted">Chaque requête traverse la chaîne de gauche à droite. Les points verts passent jusqu'au serveur ; les rouges sont repérés puis arrêtés par la riposte. Les chiffres suivent la journée en cours.</p>
+    {{ charts.pipeline }}
   </section>
 
   <section class="col-12 card" id="journal">
