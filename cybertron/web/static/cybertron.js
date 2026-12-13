@@ -301,3 +301,59 @@
   if (!reduce) document.querySelectorAll(".kpi-value, [data-count]").forEach(countUp);
   setTimeout(function () { document.body.classList.remove("ct-intro"); }, reduce ? 0 : 2600);
 })();
+
+/* ---- effets modernes : thème en cercle, lumière qui suit la souris, apparition au défilement, ondulation ---- */
+(function () {
+  var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var root = document.documentElement;
+
+  // Changement de thème : le nouveau thème s'ouvre en cercle depuis le bouton (capture avant l'écouteur existant)
+  var tbtn = document.getElementById("themeToggle");
+  if (tbtn && document.startViewTransition && !reduce) {
+    tbtn.addEventListener("click", function (e) {
+      e.stopImmediatePropagation();
+      var r = tbtn.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      var end = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+      var next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      root.classList.add("theme-switching");
+      var t = document.startViewTransition(function () {
+        root.setAttribute("data-theme", next);
+        try { localStorage.setItem("dash26-theme", next); } catch (err) {}
+        tbtn.innerHTML = next === "dark"
+          ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>'
+          : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>';
+      });
+      t.ready.then(function () {
+        root.animate({ clipPath: ["circle(0px at " + x + "px " + y + "px)", "circle(" + end + "px at " + x + "px " + y + "px)"] },
+          { duration: 650, easing: "cubic-bezier(.4,0,.2,1)", pseudoElement: "::view-transition-new(root)" });
+      }).catch(function () {});
+      t.finished.then(function () { root.classList.remove("theme-switching"); }, function () { root.classList.remove("theme-switching"); });
+    }, true);
+  }
+
+  // Lumière qui suit la souris (délégation : marche aussi après l'actualisation en direct)
+  document.addEventListener("pointermove", function (e) {
+    var c = e.target.closest && e.target.closest(".card, .kpi-card"); if (!c) return;
+    var r = c.getBoundingClientRect();
+    c.style.setProperty("--mx", (e.clientX - r.left) + "px"); c.style.setProperty("--my", (e.clientY - r.top) + "px");
+  }, { passive: true });
+
+  // Ondulation au clic
+  document.addEventListener("pointerdown", function (e) {
+    if (reduce) return; var b = e.target.closest && e.target.closest(".btn"); if (!b || b.disabled) return;
+    var r = b.getBoundingClientRect(), s = Math.max(r.width, r.height) * 2.2, d = document.createElement("span");
+    d.className = "ripple"; d.style.width = d.style.height = s + "px";
+    d.style.left = (e.clientX - r.left - s / 2) + "px"; d.style.top = (e.clientY - r.top - s / 2) + "px";
+    b.appendChild(d); setTimeout(function () { d.remove(); }, 650);
+  });
+
+  // Apparition au défilement des cartes situées sous l'écran au chargement
+  if (!reduce && "IntersectionObserver" in window) {
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (en) { if (en.isIntersecting) { en.target.classList.add("is-in"); io.unobserve(en.target); } });
+    }, { threshold: 0.12, rootMargin: "0px 0px -40px 0px" });
+    document.querySelectorAll(".grid > .card").forEach(function (c) {
+      if (c.getBoundingClientRect().top > innerHeight) { c.classList.add("reveal"); io.observe(c); }
+    });
+  }
+})();

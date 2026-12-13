@@ -278,3 +278,55 @@ body{background:radial-gradient(1100px 600px at 105% -10%,rgba(94,200,192,.20),t
 @media(max-width:720px){.hero{padding:22px 18px}.hero::after{display:none}.donut-wrap{grid-template-columns:120px 1fr}}
 /* tablettes : petits graphiques deux par deux plutôt qu'étirés sur toute la largeur */
 @media(min-width:721px) and (max-width:1100px){#repartition,#types,#decisions,#performance{grid-column:span 6}}
+
+/* =====================================================================================================
+   Effets modernes (discrets) : lumière qui suit la souris, apparition au défilement, changement de thème
+   en cercle, ondulation des boutons, logo vivant. Tous coupés si le système demande moins d'animations.
+   ===================================================================================================== */
+/* lumière qui suit la souris sur les cartes */
+.card,.kpi-card{position:relative}
+.card::after,.kpi-card::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;
+ transition:opacity .3s ease;background:radial-gradient(360px circle at var(--mx,50%) var(--my,50%),color-mix(in oklab,var(--primary) 9%,transparent),transparent 45%)}
+.card:hover::after,.kpi-card:hover::after{opacity:1}
+/* bordure lumineuse au survol */
+.card:hover,.kpi-card:hover{border-color:color-mix(in oklab,var(--primary) 35%,var(--border))}
+
+/* apparition au défilement (cartes plus bas que l'écran au chargement) */
+.reveal{opacity:0;transform:translateY(28px) scale(.98);transition:opacity .7s cubic-bezier(.2,.7,.2,1),transform .7s cubic-bezier(.2,.7,.2,1)}
+.reveal.is-in{opacity:1;transform:none}
+.ct-intro .grid>.card.reveal{animation:none}
+
+/* ondulation au clic sur les boutons */
+.btn{position:relative;overflow:hidden}
+.ripple{position:absolute;border-radius:50%;pointer-events:none;transform:scale(0);opacity:.35;background:currentColor;animation:ripple .6s ease-out forwards}
+@keyframes ripple{to{transform:scale(1);opacity:0}}
+
+/* logo vivant : anneau qui tourne */
+.brand-logo{position:relative}
+.brand-logo::after{content:"";position:absolute;inset:-3px;border-radius:11px;padding:2px;pointer-events:none;
+ background:conic-gradient(from var(--ang,0deg),transparent 0 60%,var(--ct-mint) 75%,var(--ct-orange) 90%,transparent);
+ -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;
+ animation:spin-ang 4s linear infinite}
+@property --ang{syntax:"<angle>";initial-value:0deg;inherits:false}
+@keyframes spin-ang{to{--ang:360deg}}
+
+/* bandeau : lumière qui se déplace lentement */
+.hero{background-size:180% 180%;animation:aurora 14s ease-in-out infinite alternate}
+@keyframes aurora{from{background-position:0% 40%}to{background-position:100% 60%}}
+
+/* icônes des indicateurs : petit rebond au survol */
+.kpi-card:hover .kpi-icon{animation:pop .45s cubic-bezier(.3,1.6,.5,1)}
+@keyframes pop{40%{transform:scale(1.18) rotate(-6deg)}}
+
+/* lien actif de la barre latérale : liseré qui respire */
+.d-sidebar .nav-link.is-active{animation:breathe 3s ease-in-out infinite}
+@keyframes breathe{50%{box-shadow:inset 3px 0 0 var(--sb-accent),0 0 18px -6px var(--sb-accent)}}
+
+/* changement de thème : nouveau thème révélé en cercle depuis le bouton */
+html.theme-switching::view-transition-old(root),html.theme-switching::view-transition-new(root){animation:none;mix-blend-mode:normal}
+html.theme-switching::view-transition-new(root){z-index:2}
+#themeToggle svg{transition:transform .5s cubic-bezier(.3,1.4,.5,1)}#themeToggle:hover svg{transform:rotate(25deg)}
+
+@media(prefers-reduced-motion:reduce){.reveal{opacity:1;transform:none}.brand-logo::after,.hero,.d-sidebar .nav-link.is-active{animation:none}.ripple{display:none}}
+@media(hover:none){.card::after,.kpi-card::after{display:none}}
+@media(max-width:720px){.hero-actions{flex-wrap:wrap}.hero-actions .btn{flex:1 1 150px;min-width:0;white-space:normal;text-align:center;justify-content:center}}
