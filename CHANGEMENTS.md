@@ -117,7 +117,8 @@ le mode réel (point 10) ne s'active que par configuration, sur le réseau du la
 - **Thème uniforme** : en mode clair, barre latérale et bandeau d'accueil sont clairs ; en mode sombre, tout est sombre.
 - **Responsive** vérifié sur smartphone (375 px), tablette portrait (768 px) et paysage (1024 px) pour toutes les pages :
   aucun débordement ; sur tablette, les petits graphiques passent deux par deux et le schéma défile horizontalement.
-- **Effets modernes** (discrets) : changement de thème qui s'ouvre en cercle depuis le bouton, lumière qui suit la souris
-  sur les cartes, cartes qui apparaissent au défilement, ondulation au clic des boutons, logo à anneau tournant,
-  bandeau à lumière mouvante, lien actif qui « respire ». Coupés si le système demande moins d'animations.
+- **Style sobre inspiré du modèle Dastone** : cartes blanches à bordure fine sans ombre, coins de 4 px, en-têtes de carte
+  séparés par un filet, petites tailles de texte, boutons « doux », barre latérale blanche (clair) ou bleu nuit (sombre),
+  page de connexion unie. Animations limitées aux transitions de couleur, au tracé des graphiques au premier affichage
+  et au trajet des requêtes dans le schéma ; plus d'effets décoratifs (halo, radar, lueur, ondulation).
 - Smartphone : les boutons du bandeau passent à la ligne au lieu d'être coupés.

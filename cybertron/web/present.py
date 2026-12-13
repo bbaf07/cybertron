@@ -360,7 +360,7 @@ def activity_chart(incs: list[dict]) -> Markup:
     y = lambda v: T + (1 - v / top) * (H - T - B)  # noqa: E731
     parts = [f'<svg viewBox="0 0 {W} {H}" class="viz chart-anim" role="img" aria-label="Incidents par heure">'
              '<defs><linearGradient id="gArea" x1="0" y1="0" x2="0" y2="1">'
-             '<stop offset="0" stop-color="var(--primary)" stop-opacity=".45"/>'
+             '<stop offset="0" stop-color="var(--primary)" stop-opacity=".22"/>'
              '<stop offset="1" stop-color="var(--primary)" stop-opacity="0"/></linearGradient></defs>']
     for k in range(5):
         v = step * k
@@ -371,9 +371,9 @@ def activity_chart(incs: list[dict]) -> Markup:
     pts = [(x(h), y(v)) for h, v in enumerate(allh)]
     line = _smooth(pts)
     parts.append(f'<path d="{line} L{x(23):.1f} {y(0):.1f} L{x(0):.1f} {y(0):.1f} Z" fill="url(#gArea)" class="area-in"/>')
-    parts.append(f'<path d="{line}" class="line-draw" pathLength="1" fill="none" stroke="var(--primary)" stroke-width="2.6"/>')
-    parts.append(f'<path d="{_smooth([(x(h), y(v)) for h, v in enumerate(grave)])}" class="line-draw late" pathLength="1" '
-                 'fill="none" stroke="var(--danger)" stroke-width="2"/>')
+    parts.append(f'<path d="{line}" class="line-draw" pathLength="1" fill="none" stroke="var(--primary)" stroke-width="2"/>')
+    parts.append(f'<path d="{_smooth([(x(h), y(v)) for h, v in enumerate(grave)])}" class="line-dash" '
+                 'fill="none" stroke="var(--danger)" stroke-width="1.6" stroke-dasharray="5 4"/>')
     hmax = allh.index(peak)
     parts.append(f'<circle cx="{x(hmax):.1f}" cy="{y(peak):.1f}" r="5" fill="var(--primary)" class="peak-dot"/>'
                  f'<text x="{x(hmax):.1f}" y="{y(peak) - 12:.1f}" class="viz-lbl peak-lbl" text-anchor="middle">pic : {peak}</text>')
