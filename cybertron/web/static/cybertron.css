@@ -158,7 +158,7 @@ body{font-family:var(--ct-font);font-size:13px;color:var(--t-base);background:va
 h1,h2,h3,.card-title,.hero-title,.brand-name{font-family:var(--ct-title)}
 
 /* barre latérale (blanche en clair, bleu nuit en sombre) */
-.d-sidebar{background:var(--sb-bg);border-right:1px solid var(--sb-line);box-shadow:none;width:240px}
+.d-sidebar{background:var(--sb-bg);border-right:1px solid var(--sb-line);box-shadow:none}
 .d-sidebar .brand-name{color:var(--sb-brand);font-size:16px;font-weight:600;letter-spacing:0}
 .d-sidebar .brand-tag{color:var(--sb-label);font-family:var(--ct-font);letter-spacing:.02em}
 .d-sidebar .brand-logo{background:rgba(255,255,255,.14);box-shadow:none;border-radius:6px}
@@ -304,3 +304,28 @@ h1,h2,h3,.card-title,.hero-title,.brand-name{font-family:var(--ct-title)}
 .ct-intro .viz:not(.pipeline) circle:not(.donut-seg){animation:ct-fade .5s ease-out .35s both}
 @keyframes ct-fade{from{opacity:0}to{opacity:1}}
 @media(prefers-reduced-motion:reduce){#ct-progress{display:none}.ct-intro *{animation:none!important}}
+
+/* =====================================================================================================
+   Menu réductible (ordinateur) : un bouton dans la barre du haut réduit le menu à une colonne d'icônes,
+   comme le menu compact de Dastone. Le choix est mémorisé. Sur tablette le menu est déjà compact ;
+   sur smartphone il reste un tiroir.
+   ===================================================================================================== */
+.sb-toggle{display:none;align-items:center;justify-content:center;width:34px;height:34px;margin-right:6px;border-radius:var(--ct-r);
+ color:var(--t-muted);transition:background-color .15s ease,color .15s ease}
+.sb-toggle:hover{background:var(--bg-muted);color:var(--t-head)}
+.sb-toggle svg{width:19px;height:19px}.sb-toggle .sb-chev{transition:transform .25s ease;transform-origin:14px 12px}
+html.sb-mini .sb-toggle .sb-chev{transform:rotate(180deg)}
+@media(min-width:1101px){
+ .sb-toggle{display:inline-flex}
+ .shell{transition:grid-template-columns .25s ease}
+ html.sb-mini .shell{grid-template-columns:72px 1fr}
+ html.sb-mini .d-sidebar{padding:20px 10px}
+ html.sb-mini .brand-tag,html.sb-mini .brand-text,html.sb-mini .nav-label,html.sb-mini .nav-link .nav-badge,
+ html.sb-mini .nav-link>span:not(.nav-badge),html.sb-mini .workspace-text{display:none}
+ html.sb-mini .brand{padding:0 0 18px;justify-content:center}
+ html.sb-mini .nav-link{justify-content:center;padding:10px}
+ html.sb-mini .workspace{justify-content:center;padding:6px}
+ html.sb-mini .nav-section{gap:2px}
+}
+.hero{flex-wrap:wrap}.hero .hero-text{flex:1 1 460px;min-width:0}.hero .hero-sub{max-width:760px}
+@media(max-width:720px){.hero .hero-text{flex:0 0 auto;width:100%}}

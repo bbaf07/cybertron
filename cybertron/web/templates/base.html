@@ -8,6 +8,7 @@
 <title>{% block title %}{{ crumbs[-1] if crumbs else 'CyberTron' }}{% endblock %} · CyberTron</title>
 <link rel="icon" href="{{ url_for('static', filename='img/favicon.png') }}">
 <script>!function(){try{var t=localStorage.getItem("dash26-theme"),e=window.matchMedia("(prefers-color-scheme: dark)").matches;document.documentElement.setAttribute("data-theme",t||(e?"dark":"light"))}catch(t){document.documentElement.setAttribute("data-theme","light")}}()</script>
+<script>try{if(localStorage.getItem("ct-sidebar")==="mini")document.documentElement.classList.add("sb-mini")}catch(e){}</script>
 <link rel="stylesheet" href="{{ url_for('static', filename='adminator.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='cybertron.css') }}">
 </head>
@@ -40,6 +41,7 @@
   <div class="main">
     <header class="d-topbar">
       <div class="crumbs">
+        <button class="sb-toggle" id="sbToggle" type="button" aria-label="Réduire le menu" title="Réduire / déplier le menu" aria-controls="sidebar" aria-expanded="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/><path class="sb-chev" d="m15 10-2 2 2 2"/></svg></button>
         <button class="hamburger" data-drawer-open aria-label="Ouvrir la navigation"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
         {% for c in crumbs %}{% if not loop.first %}<svg class="sep" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>{% endif %}<span class="{{ 'current' if loop.last }}">{{ c }}</span>{% endfor %}
       </div>

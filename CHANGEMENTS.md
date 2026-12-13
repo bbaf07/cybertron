@@ -125,4 +125,9 @@ le mode réel (point 10) ne s'active que par configuration, sur le réseau du la
   quasi blanche, titre de page posé sur le fond sans encadré, libellés des indicateurs en petites capitales, barres des
   types d'attaque d'une seule teinte. Chargement de toutes les pages : fine barre de progression en haut (aussi pendant
   la navigation), apparition des blocs en cascade, chiffres qui montent ; moins d'une seconde, une seule fois.
+- **Menu réductible** : bouton dans la barre du haut (ordinateur) qui réduit le menu à une colonne d'icônes ; le choix
+  est mémorisé. Tablette : colonne d'icônes ; smartphone : tiroir.
+- **Tableau de bord réorganisé** : sous les indicateurs viennent directement la courbe des incidents et la répartition,
+  puis le schéma de protection, puis types d'attaque, décisions et performance ; la journée simulée, les flux, la file
+  d'incidents et le journal suivent. Les boutons d'action sont à droite du titre.
 - Smartphone : les boutons du bandeau passent à la ligne au lieu d'être coupés.

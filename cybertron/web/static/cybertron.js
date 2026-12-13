@@ -323,3 +323,21 @@
   });
   setTimeout(function () { document.body.classList.remove("ct-intro"); }, reduce ? 0 : 2000);
 })();
+
+/* ---- menu réductible : mémorisé dans le navigateur ---- */
+(function () {
+  var b = document.getElementById("sbToggle");
+  if (!b) return;
+  function sync() {
+    var mini = document.documentElement.classList.contains("sb-mini");
+    b.setAttribute("aria-expanded", mini ? "false" : "true");
+    b.setAttribute("aria-label", mini ? "Déplier le menu" : "Réduire le menu");
+  }
+  sync();
+  b.addEventListener("click", function () {
+    var mini = document.documentElement.classList.toggle("sb-mini");
+    try { localStorage.setItem("ct-sidebar", mini ? "mini" : "full"); } catch (e) {}
+    sync();
+    setTimeout(function () { window.dispatchEvent(new Event("resize")); }, 260);
+  });
+})();
