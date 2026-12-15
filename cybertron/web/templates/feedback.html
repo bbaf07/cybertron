@@ -35,7 +35,9 @@
     <p class="muted note">Chaque retour nous aide a ameliorer la prochaine version.</p>
   </section>
   <section class="col-12 card">
-    <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Historique</span><h2 class="card-title">Retours recus</h2></div></div>
+    <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Historique</span><h2 class="card-title">Retours recus</h2></div>
+      {% if is_admin and entries %}<form method="post" action="{{ url_for('web.clear_feedback_action') }}" onsubmit="return confirm('Effacer TOUS les retours recus ? Cette action est definitive.');">{{ csrf() }}<button class="btn btn--ghost" type="submit">{{ icon('trash') }} Effacer tout</button></form>{% endif %}
+    </div>
     <div class="table-scroll"><table class="data-table"><thead><tr><th>Date</th><th>Role</th><th>E-mail client</th><th>Objet</th><th>Message</th></tr></thead><tbody>
       {% for e in entries %}<tr class="data-row"><td class="cell-date">{{ p.short_ts(e.created_at) }}</td>
         <td><span class="tag t-info">{{ e.category_label }}</span></td>

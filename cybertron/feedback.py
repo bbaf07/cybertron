@@ -73,6 +73,16 @@ def list_feedback(cfg, limit=50):
     return out[:limit]
 
 
+def clear_feedback(cfg) -> int:
+    """Efface tous les retours (data/feedback.jsonl). Renvoie le nombre supprime."""
+    p = _path(cfg)
+    if not p.exists():
+        return 0
+    n = sum(1 for line in p.read_text(encoding="utf-8").splitlines() if line.strip())
+    p.unlink()
+    return n
+
+
 def smtp_settings(cfg) -> dict:
     """Fusionne les variables d'environnement (prioritaires) et le bloc feedback de la config."""
     fb = cfg.get("feedback") or {}

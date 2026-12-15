@@ -961,3 +961,14 @@ def submit_feedback():
     else:
         flash("Merci ! Votre retour a ete enregistre. L'envoi par e-mail n'a pas pu se faire (" + detail + ").", "info")
     return redirect(back)
+
+
+@bp.route("/actions/feedback/clear", methods=["POST"])
+@admin_required
+def clear_feedback_action():
+    """Efface tous les retours recus (reserve a l'administrateur)."""
+    from ..feedback import clear_feedback
+    h = hub()
+    n = clear_feedback(h.cfg)
+    flash((str(n) + " retour(s) efface(s).") if n else "Aucun retour a effacer.", "success" if n else "info")
+    return redirect(url_for("web.feedback"))
