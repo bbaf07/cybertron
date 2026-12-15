@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon, csrf with context %}
+{% block content %}
+<section class="hero">
+  <div class="hero-text"><span class="eyebrow">Amelioration continue</span>
+    <h1 class="hero-title">Vos <span class="accent">retours</span></h1>
+    <p class="hero-sub">Dites-nous ce qui peut etre ameliore dans CyberTron : clarte des explications, niveau de detail des journaux, ergonomie. Indiquez votre e-mail pour que nous sachions de quel client vient le retour ; chaque message nous est transmis, etiquete CyberTron.</p></div>
+</section>
+<div class="grid">
+  <section class="col-6 card" id="nouveau">
+    <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Nouveau retour</span><h2 class="card-title">Envoyer un feedback</h2></div></div>
+    <form method="post" action="{{ url_for('web.submit_feedback') }}" class="stack">{{ csrf() }}
+      <input type="hidden" name="back" value="{{ url_for('web.feedback') }}">
+      <div class="field"><label class="field-label" for="f_email">Votre e-mail <span class="muted">(obligatoire)</span></label>
+        <input class="input plain" id="f_email" name="email" type="email" required autocomplete="email" placeholder="vous@entreprise.com"></div>
+      <div class="field"><label class="field-label" for="f_cat">Votre role / point de vue</label>
+        <select class="select" id="f_cat" name="category">{% for val, lbl in categories.items() %}<option value="{{ val }}">{{ lbl }}</option>{% endfor %}</select></div>
+      <div class="field"><label class="field-label" for="f_sub">Objet (facultatif)</label>
+        <input class="input plain" id="f_sub" name="subject" maxlength="120" autocomplete="off" placeholder="Ex. : explications trop techniques"></div>
+      <div class="field"><label class="field-label" for="f_msg">Votre retour</label>
+        <textarea class="input plain" id="f_msg" name="message" rows="6" required minlength="5" maxlength="4000" placeholder="Ex. : l'outil explique dans un langage trop soutenu ; ou : il manque le detail du risque dans les journaux d'audit."></textarea></div>
+      <div class="form-actions"><span class="spacer"></span><button class="btn btn--primary" type="submit">{{ icon('message') }} Envoyer</button></div>
+    </form>
+    <p class="muted note">{% if smtp_ready %}Transmis par e-mail a {{ dest }}, etiquete [CyberTron] et avec votre adresse en reponse.{% else %}Envoi e-mail non encore active : les retours sont enregistres ici. Renseignez le mot de passe SMTP dans la configuration pour l'activer.{% endif %}</p>
+  </section>
+  <section class="col-6 card">
+    <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Exemples</span><h2 class="card-title">Ce que vous pouvez nous signaler</h2></div></div>
+    <ul class="plain">
+      <li><strong>Administrateur</strong> : l'outil explique dans un langage trop soutenu.</li>
+      <li><strong>Auditeur</strong> : les explications conviennent a l'audit, mais il manque le detail du risque dans les journaux.</li>
+      <li><strong>Ergonomie</strong> : un ecran peu clair, une action difficile a trouver.</li>
+    </ul>
+    <p class="muted note">Chaque retour nous aide a ameliorer la prochaine version.</p>
+  </section>
+  <section class="col-12 card">
+    <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Historique</span><h2 class="card-title">Retours recus</h2></div></div>
+    <div class="table-scroll"><table class="data-table"><thead><tr><th>Date</th><th>Role</th><th>E-mail client</th><th>Objet</th><th>Message</th></tr></thead><tbody>
+      {% for e in entries %}<tr class="data-row"><td class="cell-date">{{ p.short_ts(e.created_at) }}</td>
+        <td><span class="tag t-info">{{ e.category_label }}</span></td>
+        <td class="mono">{{ e.client_email or '-' }}</td><td>{{ e.subject or '-' }}</td><td>{{ e.message }}</td></tr>
+      {% else %}<tr><td colspan="5" class="muted">Aucun retour pour l'instant.</td></tr>{% endfor %}
+    </tbody></table></div>
+  </section>
+</div>
+{% endblock %}
