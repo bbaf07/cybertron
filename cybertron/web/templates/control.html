@@ -82,6 +82,9 @@
       <dt>Action</dt><dd>{{ focus.action_taken }}</dd>
     </dl>
     <p class="why">{{ (focus.explanation or '')[:260] }}{{ '…' if (focus.explanation or '')|length > 260 }}</p>
+    {% set adv = p.advice(focus.attack_type) %}
+    <div class="peek-advice"><div class="eyebrow">Comment éviter cette attaque</div>
+      <ul class="plain">{% for r in adv['items'][:3] %}<li>{{ r }}</li>{% endfor %}</ul></div>
     <div class="card-foot"><a class="btn btn--primary" href="{{ url_for('web.investigation', inc=focus.incident_id) }}#dossier">Ouvrir le dossier{{ ' et décider' if focus.status == 'PENDING_HUMAN_VALIDATION' }} {{ icon('arrow') }}</a></div>
     {% else %}<p class="muted">Aucun incident. {% if is_analyst %}Lancez la lecture en direct ci-dessus.{% else %}Un analyste doit lancer la journée simulée.{% endif %}</p>{% endif %}
   </section>

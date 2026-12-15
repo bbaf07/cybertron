@@ -13,7 +13,7 @@ from .store import Store
 
 ATTACK_FR = {"brute_force": "Force brute", "privilege_abuse": "Abus de privilèges",
              "abnormal_traffic": "Trafic anormal", "sql_injection": "Injection SQL", "xss_reflected": "XSS réfléchi",
-             "web_anomaly": "Anomalie web (ML)"}
+             "web_anomaly": "Anomalie web (ML)", "file_inclusion": "Inclusion de fichier (LFI)"}
 
 
 def export_audit(records: list[dict], fmt: str) -> str:

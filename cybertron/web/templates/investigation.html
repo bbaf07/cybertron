@@ -99,6 +99,13 @@
       </section>
     </div>
 
+    {% set adv = p.advice(i.attack_type) %}
+    <section class="card">
+      <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Recommandation CyberTron</span><h2 class="card-title">Comment éviter cette attaque</h2></div></div>
+      <p class="muted">{{ adv.intro }}</p>
+      <ul class="plain">{% for r in adv['items'] %}<li>{{ r }}</li>{% endfor %}</ul>
+    </section>
+
     <section class="card">
       <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Exports</span><h2 class="card-title">Rapport post-incident</h2></div></div>
       <div class="btn-row">

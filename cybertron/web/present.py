@@ -82,6 +82,95 @@ def attack_label(kind: str) -> str:
     return ATTACK_FR.get(kind, kind)
 
 
+# Recommandations CyberTron vers le client : comment eviter / corriger chaque type d'attaque.
+REMEDIATION = {
+    "sql_injection": {
+        "intro": "Empecher l'execution de code SQL injecte via les champs de saisie.",
+        "items": [
+            "Utiliser des requetes preparees (parametrees) : jamais de concatenation de chaines SQL.",
+            "Valider et filtrer toutes les entrees (type, longueur, format attendu).",
+            "Donner au compte base de donnees le strict minimum de droits (moindre privilege).",
+            "Passer par un ORM ou des procedures stockees sures.",
+            "Ne jamais renvoyer au client les messages d'erreur SQL detailles.",
+        ],
+    },
+    "xss_reflected": {
+        "intro": "Empecher l'injection de script dans les pages renvoyees au navigateur.",
+        "items": [
+            "Echapper systematiquement les sorties (encodage adapte au contexte HTML/JS/URL).",
+            "Valider et assainir les entrees utilisateur.",
+            "Activer une politique de securite du contenu (CSP) stricte.",
+            "Marquer les cookies de session en HttpOnly et SameSite.",
+            "Utiliser un framework qui echappe les sorties par defaut.",
+        ],
+    },
+    "file_inclusion": {
+        "intro": "Empecher l'inclusion ou la lecture de fichiers arbitraires sur le serveur.",
+        "items": [
+            "Ne jamais construire un chemin de fichier a partir d'une entree utilisateur.",
+            "Utiliser une liste blanche des pages / fichiers autorises.",
+            "Neutraliser les sequences de traversee de repertoire (../).",
+            "Desactiver l'inclusion de fichiers distants (allow_url_include / allow_url_fopen en PHP).",
+            "Restreindre les droits du serveur web aux seuls dossiers necessaires.",
+        ],
+    },
+    "brute_force": {
+        "intro": "Empecher la decouverte de mots de passe par essais repetes.",
+        "items": [
+            "Limiter le nombre de tentatives (rate limiting) et verrouiller apres plusieurs echecs.",
+            "Imposer des mots de passe forts et l'authentification a deux facteurs (2FA).",
+            "Ajouter un CAPTCHA au-dela d'un seuil de tentatives.",
+            "Surveiller et alerter sur les pics de connexions echouees.",
+            "Bannir les adresses IP abusives (ce que CyberTron fait automatiquement).",
+        ],
+    },
+    "web_anomaly": {
+        "intro": "Trafic inhabituel sans signature connue (possible attaque zero-day).",
+        "items": [
+            "Maintenir l'application et ses dependances a jour (correctifs de securite).",
+            "Appliquer le principe du moindre privilege partout.",
+            "Reduire la surface exposee : desactiver les services et pages inutiles.",
+            "Journaliser et surveiller en continu (ce que CyberTron assure).",
+            "Revoir regulierement les acces et les regles d'alerte.",
+        ],
+    },
+    "privilege_abuse": {
+        "intro": "Un compte utilise des droits au-dela de son role legitime.",
+        "items": [
+            "Appliquer le moindre privilege et separer clairement les roles.",
+            "Revoir regulierement les comptes et leurs droits.",
+            "Tracer toutes les actions sensibles dans le journal d'audit.",
+            "Alerter sur toute elevation de privilege anormale.",
+        ],
+    },
+    "abnormal_traffic": {
+        "intro": "Volume ou motif de trafic anormal vers le service.",
+        "items": [
+            "Mettre en place un filtrage et une limitation de debit (rate limiting).",
+            "Surveiller les volumes et les motifs inhabituels.",
+            "Bloquer les sources abusives.",
+            "Garder les systemes a jour et durcis.",
+        ],
+    },
+}
+
+_REMEDIATION_DEFAUT = {
+    "intro": "Bonnes pratiques generales pour reduire le risque de ce type d'attaque.",
+    "items": [
+        "Valider et assainir toutes les entrees utilisateur.",
+        "Appliquer le principe du moindre privilege.",
+        "Maintenir l'application et ses dependances a jour.",
+        "Journaliser et surveiller en continu (ce que CyberTron assure).",
+    ],
+}
+
+
+def advice(kind: str) -> dict:
+    """Recommandations a destination du client pour eviter l'attaque de ce type."""
+    base = REMEDIATION.get(kind, _REMEDIATION_DEFAUT)
+    return {"title": ATTACK_FR.get(kind, kind), "intro": base["intro"], "items": base["items"]}
+
+
 def ordered(incidents: list[dict]) -> list[dict]:
     """À valider d'abord, puis par gravité, puis les plus récents."""
     return sorted(incidents, key=lambda i: (i["status"] != PENDING, SEV_RANK.get(i["severity"], 9),
