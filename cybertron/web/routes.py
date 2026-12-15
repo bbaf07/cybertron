@@ -944,14 +944,17 @@ def submit_feedback():
     message = (request.form.get("message") or "").strip()
     subject = (request.form.get("subject") or "").strip()
     email = (request.form.get("email") or "").strip()
+    anonymous = bool(request.form.get("anonymous"))
     back = safe_next(request.form.get("back"), url_for("web.feedback"))
-    if "@" not in email or "." not in email.split("@")[-1]:
-        flash("Indiquez une adresse e-mail valide pour que nous puissions vous identifier.", "warning")
+    if anonymous:
+        email = ""
+    elif "@" not in email or "." not in email.split("@")[-1]:
+        flash("Indiquez une adresse e-mail valide, ou choisissez l'envoi anonyme.", "warning")
         return redirect(back)
     if len(message) < 5:
         flash("Votre retour est trop court : decrivez ce qui peut etre ameliore.", "warning")
         return redirect(back)
-    entry = save_feedback(h.cfg, category=category, message=message, author=g.user, subject=subject, client_email=email)
+    entry = save_feedback(h.cfg, category=category, message=message, author=g.user, subject=subject, client_email=email, anonymous=anonymous)
     ok, detail = send_feedback_email(h.cfg, entry)
     if ok:
         flash("Merci ! Votre retour a ete enregistre et envoye a " + detail + ".", "success")

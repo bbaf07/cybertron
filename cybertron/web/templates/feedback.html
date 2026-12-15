@@ -4,15 +4,17 @@
 <section class="hero">
   <div class="hero-text"><span class="eyebrow">Amelioration continue</span>
     <h1 class="hero-title">Vos <span class="accent">retours</span></h1>
-    <p class="hero-sub">Dites-nous ce qui peut etre ameliore dans CyberTron : clarte des explications, niveau de detail des journaux, ergonomie. Indiquez votre e-mail pour que nous sachions de quel client vient le retour ; chaque message nous est transmis, etiquete CyberTron.</p></div>
+    <p class="hero-sub">Dites-nous ce qui peut etre ameliore dans CyberTron : clarte des explications, niveau de detail des journaux, ergonomie. Indiquez votre e-mail pour que nous puissions vous repondre, ou envoyez votre retour de facon anonyme. Chaque message nous est transmis, etiquete CyberTron.</p></div>
 </section>
 <div class="grid">
   <section class="col-6 card" id="nouveau">
     <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Nouveau retour</span><h2 class="card-title">Envoyer un feedback</h2></div></div>
     <form method="post" action="{{ url_for('web.submit_feedback') }}" class="stack">{{ csrf() }}
       <input type="hidden" name="back" value="{{ url_for('web.feedback') }}">
-      <div class="field"><label class="field-label" for="f_email">Votre e-mail <span class="muted">(obligatoire)</span></label>
-        <input class="input plain" id="f_email" name="email" type="email" required autocomplete="email" placeholder="vous@entreprise.com"></div>
+      <div class="field"><label class="field-label" for="f_email">Votre e-mail <span class="muted">(ou cochez anonyme ci-dessous)</span></label>
+        <input class="input plain" id="f_email" name="email" type="email" autocomplete="email" placeholder="vous@entreprise.com"></div>
+      <div class="field"><label class="field-label" for="f_anon" style="display:flex;align-items:center;gap:8px;font-weight:normal;cursor:pointer">
+        <input type="checkbox" id="f_anon" name="anonymous" value="1" style="width:auto;margin:0"> Envoyer de facon anonyme (sans transmettre mon e-mail)</label></div>
       <div class="field"><label class="field-label" for="f_cat">Votre role / point de vue</label>
         <select class="select" id="f_cat" name="category">{% for val, lbl in categories.items() %}<option value="{{ val }}">{{ lbl }}</option>{% endfor %}</select></div>
       <div class="field"><label class="field-label" for="f_sub">Objet (facultatif)</label>
@@ -21,7 +23,7 @@
         <textarea class="input plain" id="f_msg" name="message" rows="6" required minlength="5" maxlength="4000" placeholder="Ex. : l'outil explique dans un langage trop soutenu ; ou : il manque le detail du risque dans les journaux d'audit."></textarea></div>
       <div class="form-actions"><span class="spacer"></span><button class="btn btn--primary" type="submit">{{ icon('message') }} Envoyer</button></div>
     </form>
-    <p class="muted note">{% if smtp_ready %}Transmis par e-mail a {{ dest }}, etiquete [CyberTron] et avec votre adresse en reponse.{% else %}Envoi e-mail non encore active : les retours sont enregistres ici. Renseignez le mot de passe SMTP dans la configuration pour l'activer.{% endif %}</p>
+    <p class="muted note">{% if smtp_ready %}Transmis par e-mail a {{ dest }}, etiquete [CyberTron]. Si vous laissez votre e-mail, il sert d'adresse de reponse ; en anonyme, aucune adresse n'est transmise.{% else %}Envoi e-mail non encore active : les retours sont enregistres ici. Renseignez le mot de passe SMTP dans la configuration pour l'activer.{% endif %}</p>
   </section>
   <section class="col-6 card">
     <div class="card-head"><div class="card-title-wrap"><span class="eyebrow">Exemples</span><h2 class="card-title">Ce que vous pouvez nous signaler</h2></div></div>
@@ -37,9 +39,23 @@
     <div class="table-scroll"><table class="data-table"><thead><tr><th>Date</th><th>Role</th><th>E-mail client</th><th>Objet</th><th>Message</th></tr></thead><tbody>
       {% for e in entries %}<tr class="data-row"><td class="cell-date">{{ p.short_ts(e.created_at) }}</td>
         <td><span class="tag t-info">{{ e.category_label }}</span></td>
-        <td class="mono">{{ e.client_email or '-' }}</td><td>{{ e.subject or '-' }}</td><td>{{ e.message }}</td></tr>
+        <td class="mono">{% if e.anonymous or not e.client_email %}<span class="tag">Anonyme</span>{% else %}{{ e.client_email }}{% endif %}</td><td>{{ e.subject or '-' }}</td><td>{{ e.message }}</td></tr>
       {% else %}<tr><td colspan="5" class="muted">Aucun retour pour l'instant.</td></tr>{% endfor %}
     </tbody></table></div>
   </section>
 </div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function(){
+  var cb = document.getElementById('f_anon'), em = document.getElementById('f_email');
+  if (!cb || !em) return;
+  function sync(){
+    if (cb.checked){ em.required = false; em.disabled = true; em.value = ''; em.placeholder = 'Envoi anonyme'; }
+    else { em.required = true; em.disabled = false; em.placeholder = 'vous@entreprise.com'; }
+  }
+  cb.addEventListener('change', sync);
+  sync();
+})();
+</script>
 {% endblock %}
