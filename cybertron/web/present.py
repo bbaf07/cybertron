@@ -13,10 +13,13 @@ from datetime import datetime, timedelta, timezone
 from html import escape
 
 from markupsafe import Markup
+from zoneinfo import ZoneInfo
 
 from ..features import FEATURE_LABELS
 from ..playbooks import PENDING
 from ..report import ATTACK_FR
+
+PARIS = ZoneInfo("Europe/Paris")  # affichage en heure locale
 
 SEV_ORDER = ["Critique", "Élevé", "Moyen", "Faible"]
 SEV_RANK = {s: n for n, s in enumerate(SEV_ORDER)}
@@ -54,7 +57,9 @@ def esc(value) -> str:
 
 
 def parse_ts(text: str | None):
-    return datetime.fromisoformat(text.replace("Z", "+00:00")) if text else None
+    if not text:
+        return None
+    return datetime.fromisoformat(text.replace("Z", "+00:00")).astimezone(PARIS)
 
 
 def short_ts(text: str | None) -> str:
