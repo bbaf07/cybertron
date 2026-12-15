@@ -48,7 +48,7 @@ def incidents() -> list[dict]:
 # --------------------------------------------------------------------------- navigation et notifications
 NAV = [
     ("Supervision", [("web.control", "Contrôle", "grid"), ("web.investigation", "Enquête", "search"),
-                     ("web.analysis", "Analyse", "chart"), ("web.audit", "Audit", "shield")]),
+                     ("web.analysis", "Analyse", "chart"), ("web.audit", "Audit", "shield"), ("web.feedback", "Feedback", "message")]),
     ("Rapports", [("web.reports", "Rapports PDF", "file")]),
     ("Système", [("web.system", "État du système", "cpu")]),
     ("Administration", [("web.admin_users", "Utilisateurs et rôles", "users")]),
@@ -911,3 +911,42 @@ def admin_create():
     else:
         flash(f"Compte {name} créé ({auth.ROLE_LABELS[role]}).", "success")
     return redirect(url_for("web.admin_users"))
+
+
+# --------------------------------------------------------------------------- Retours (feedback)
+@bp.route("/feedback")
+def feedback():
+    """Messagerie de retours : les utilisateurs signalent ce qui peut etre ameliore."""
+    from ..feedback import list_feedback, smtp_ready, CATEGORIES
+    h = hub()
+    dest = (h.cfg.get("feedback") or {}).get("to") or "momoalexandre10@gmail.com"
+    return page("feedback.html", "feedback", ["Supervision", "Feedback"],
+                entries=list_feedback(h.cfg, 50), categories=CATEGORIES,
+                smtp_ready=smtp_ready(h.cfg), dest=dest)
+
+
+@bp.route("/actions/feedback", methods=["POST"])
+def submit_feedback():
+    """Enregistre le retour en local et tente de l'envoyer par e-mail a l'equipe."""
+    from ..feedback import save_feedback, send_feedback_email, CATEGORIES
+    h = hub()
+    category = (request.form.get("category") or "autre").strip()
+    if category not in CATEGORIES:
+        category = "autre"
+    message = (request.form.get("message") or "").strip()
+    subject = (request.form.get("subject") or "").strip()
+    email = (request.form.get("email") or "").strip()
+    back = safe_next(request.form.get("back"), url_for("web.feedback"))
+    if "@" not in email or "." not in email.split("@")[-1]:
+        flash("Indiquez une adresse e-mail valide pour que nous puissions vous identifier.", "warning")
+        return redirect(back)
+    if len(message) < 5:
+        flash("Votre retour est trop court : decrivez ce qui peut etre ameliore.", "warning")
+        return redirect(back)
+    entry = save_feedback(h.cfg, category=category, message=message, author=g.user, subject=subject, client_email=email)
+    ok, detail = send_feedback_email(h.cfg, entry)
+    if ok:
+        flash("Merci ! Votre retour a ete enregistre et envoye a " + detail + ".", "success")
+    else:
+        flash("Merci ! Votre retour a ete enregistre. L'envoi par e-mail n'a pas pu se faire (" + detail + ").", "info")
+    return redirect(back)
