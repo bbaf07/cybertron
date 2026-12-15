@@ -1,12 +1,11 @@
 """Retours clients (feedback) : enregistrement local + envoi e-mail facultatif (SMTP).
 
+Le client peut envoyer son retour de deux facons : en renseignant son e-mail (il sera alors
+identifiable, e-mail en Reply-To), ou de facon anonyme (aucune adresse n'est transmise).
+
 Les identifiants SMTP viennent soit des variables d'environnement CYBERTRON_SMTP_* / CYBERTRON_FEEDBACK_TO,
 soit du bloc ``feedback`` de config/settings.yaml. Le mot de passe (mot de passe d'application Gmail) reste
 sur la machine et n'est jamais versionne. Si rien n'est configure, le retour est seulement enregistre en local.
-
-Chaque retour porte l'e-mail du client qui l'envoie : il apparait dans l'objet et dans le corps du message,
-et sert d'adresse de reponse (Reply-To). Le message est etiquete [CyberTron] pour ne pas etre confondu
-avec un courriel personnel.
 """
 from __future__ import annotations
 
@@ -33,8 +32,11 @@ def _path(cfg) -> Path:
     return Path(cfg["paths"]["data_dir"]) / "feedback.jsonl"
 
 
-def save_feedback(cfg, *, category, message, author, subject="", client_email=""):
+def save_feedback(cfg, *, category, message, author, subject="", client_email="", anonymous=False):
     """Ajoute un retour au journal local (data/feedback.jsonl) et renvoie l'entree creee."""
+    anonymous = bool(anonymous)
+    if anonymous:
+        client_email = ""
     entry = {
         "id": uuid.uuid4().hex[:10],
         "created_at": datetime.now().isoformat(timespec="seconds"),
@@ -44,6 +46,7 @@ def save_feedback(cfg, *, category, message, author, subject="", client_email=""
         "message": (message or "").strip(),
         "author": author or "anonyme",
         "client_email": (client_email or "").strip(),
+        "anonymous": anonymous,
     }
     p = _path(cfg)
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -95,14 +98,16 @@ def smtp_ready(cfg) -> bool:
 
 
 def build_message(entry, s) -> EmailMessage:
-    """Construit le courriel etiquete CyberTron, avec l'e-mail du client en Reply-To et dans le texte."""
-    client = entry.get("client_email") or "(e-mail non renseigne)"
+    """Construit le courriel etiquete CyberTron. Si le retour est anonyme, aucune identite n'est transmise."""
+    anon = bool(entry.get("anonymous")) or not entry.get("client_email")
+    client = "(anonyme)" if anon else entry["client_email"]
+    author = "(anonyme)" if anon else str(entry.get("author") or "anonyme")
     obj = (" — " + entry["subject"]) if entry.get("subject") else ""
     msg = EmailMessage()
     msg["Subject"] = TAG + " " + entry["category_label"] + " de " + client + obj
     msg["From"] = s["from"]
     msg["To"] = s["to"]
-    if entry.get("client_email"):
+    if not anon and entry.get("client_email"):
         msg["Reply-To"] = entry["client_email"]        # repondre va directement au client
     msg["X-CyberTron-Feedback"] = "1"                   # etiquette technique : c'est un retour produit
     body = (
@@ -112,13 +117,14 @@ def build_message(entry, s) -> EmailMessage:
         "-----------------------------------------------------------\n"
         "Client (e-mail d'expedition) : " + client + "\n"
         "Categorie : " + entry["category_label"] + "\n"
-        "Compte CyberTron : " + str(entry.get("author") or "anonyme") + "\n"
+        "Compte CyberTron : " + author + "\n"
         "Date : " + entry["created_at"] + "\n"
         "Objet : " + (entry.get("subject") or "(sans objet)") + "\n"
         "-----------------------------------------------------------\n"
         "Message :\n" + entry["message"] + "\n"
         "===========================================================\n"
-        "Pour repondre au client, utilisez Repondre (Reply-To = son e-mail).\n"
+        + ("Retour anonyme : aucune adresse de reponse n'a ete fournie.\n" if anon
+           else "Pour repondre au client, utilisez Repondre (Reply-To = son e-mail).\n")
     )
     msg.set_content(body)
     return msg
