@@ -101,3 +101,33 @@ le mode réel (point 10) ne s'active que par configuration, sur le réseau du la
 - Accueil du Contrôle façon Adminator (date en français, « Bon retour, <nom> », résumé chiffré) ; transitions de page,
   barre de chargement, compteurs animés ; dans Enquête, un clic sur un incident (ou l'enregistrement d'une décision)
   met à jour le seul dossier de droite, sans rechargement, et la liste reste en place avec son filtre.
+
+## Tableau de bord : identité visuelle, graphiques et schéma animé
+- **Couleurs CyberTron** (bleu-vert, menthe, orange de la présentation) dans les deux thèmes : fond teinté au lieu
+  du blanc, barre latérale sombre, bandeau d'accueil en dégradé avec grille et « radar » animé, cartes arrondies.
+- **Schéma animé « Comment CyberTron protège le serveur »** : trafic entrant, signatures (Suricata), IA (One-Class SVM),
+  décision, riposte, serveur DVWA protégé et audit scellé, avec les chiffres de la journée en direct ; des paquets
+  verts traversent jusqu'au serveur, des rouges sont arrêtés à la riposte.
+- **Graphiques** : courbe des incidents par heure (tous et graves), anneau de gravité, barres par type d'attaque,
+  anneau des décisions de l'agent, précision / rappel / faux positifs avant et après adaptation.
+- Tout est en SVG ou HTML généré par `cybertron/web/present.py` : aucune bibliothèque JavaScript, fonctionne hors ligne.
+- **Animations** : cartes qui apparaissent en cascade, courbes qui se tracent, anneaux qui se remplissent, compteurs
+  qui défilent ; seulement au premier affichage (l'actualisation en direct ne les rejoue pas) et désactivées si le
+  système demande moins d'animations.
+- **Thème uniforme** : en mode clair, barre latérale et bandeau d'accueil sont clairs ; en mode sombre, tout est sombre.
+- **Responsive** vérifié sur smartphone (375 px), tablette portrait (768 px) et paysage (1024 px) pour toutes les pages :
+  aucun débordement ; sur tablette, les petits graphiques passent deux par deux et le schéma défile horizontalement.
+- **Style sobre inspiré du modèle Dastone** : cartes blanches à bordure fine sans ombre, coins de 4 px, en-têtes de carte
+  séparés par un filet, petites tailles de texte, boutons « doux », barre latérale blanche (clair) ou bleu nuit (sombre),
+  page de connexion unie. Animations limitées aux transitions de couleur, au tracé des graphiques au premier affichage
+  et au trajet des requêtes dans le schéma ; plus d'effets décoratifs (halo, radar, lueur, ondulation).
+- **Fusion des deux modèles Dastone** : barre latérale en aplat bleu-vert profond (comme le menu « navy »), page
+  quasi blanche, titre de page posé sur le fond sans encadré, libellés des indicateurs en petites capitales, barres des
+  types d'attaque d'une seule teinte. Chargement de toutes les pages : fine barre de progression en haut (aussi pendant
+  la navigation), apparition des blocs en cascade, chiffres qui montent ; moins d'une seconde, une seule fois.
+- **Menu réductible** : bouton dans la barre du haut (ordinateur) qui réduit le menu à une colonne d'icônes ; le choix
+  est mémorisé. Tablette : colonne d'icônes ; smartphone : tiroir.
+- **Tableau de bord réorganisé** : sous les indicateurs viennent directement la courbe des incidents et la répartition,
+  puis types d'attaque, décisions et performance ; viennent ensuite les flux, la file d'incidents, la journée simulée,
+  le schéma de protection et le journal. Les boutons d'action sont à droite du titre.
+- Smartphone : les boutons du bandeau passent à la ligne au lieu d'être coupés.

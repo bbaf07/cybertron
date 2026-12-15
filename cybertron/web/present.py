@@ -314,3 +314,193 @@ def top_entities(incidents: list[dict], limit: int = 6) -> list[dict]:
     peak = top[0][1][0] if top else 1
     return [{"entity": e, "n": n, "sev": sv, "width": 100 * n / peak, "color": SEV_VAR.get(sv, "var(--t-light)")}
             for e, (n, sv) in top]
+
+
+# --------------------------------------------------------------------------- graphiques du tableau de bord
+# Tous en SVG ou HTML générés ici : aucune bibliothèque JavaScript, rien à télécharger (fonctionne hors ligne),
+# couleurs prises dans les variables CSS du thème (clair ou sombre).
+
+STATUS_VAR = {"AUTO_EXECUTED": "var(--primary)", PENDING: "var(--purple)", "EXECUTED": "var(--teal)",
+              "REJECTED": "var(--t-light)", "ESCALATED": "var(--orange)"}
+ATTACK_VAR = ["var(--danger)", "var(--orange)", "var(--warning)", "var(--purple)", "var(--info)", "var(--teal)"]
+
+
+def _smooth(points: list[tuple[float, float]]) -> str:
+    """Courbe lissée (Catmull-Rom convertie en Bézier) passant par tous les points."""
+    if len(points) < 2:
+        return ""
+    d = [f"M{points[0][0]:.1f} {points[0][1]:.1f}"]
+    for n in range(len(points) - 1):
+        p0 = points[max(0, n - 1)]
+        p1, p2 = points[n], points[n + 1]
+        p3 = points[min(len(points) - 1, n + 2)]
+        lo, hi = min(p1[1], p2[1]), max(p1[1], p2[1])  # pas de dépassement : la courbe ne passe jamais sous zéro
+        c1 = (p1[0] + (p2[0] - p0[0]) / 6, min(hi, max(lo, p1[1] + (p2[1] - p0[1]) / 6)))
+        c2 = (p2[0] - (p3[0] - p1[0]) / 6, min(hi, max(lo, p2[1] - (p3[1] - p1[1]) / 6)))
+        d.append(f"C{c1[0]:.1f} {c1[1]:.1f} {c2[0]:.1f} {c2[1]:.1f} {p2[0]:.1f} {p2[1]:.1f}")
+    return " ".join(d)
+
+
+def activity_chart(incs: list[dict]) -> Markup:
+    """Courbe d'activité : incidents par heure de la journée (aire) et incidents graves (ligne)."""
+    allh, grave = [0] * 24, [0] * 24
+    for i in incs:
+        if i.get("first_event_ts"):
+            h = parse_ts(i["first_event_ts"]).hour
+            allh[h] += 1
+            if i["severity"] in ("Critique", "Élevé"):
+                grave[h] += 1
+    if not any(allh):
+        return Markup('<p class="muted chart-empty">La courbe apparaîtra dès les premiers incidents.</p>')
+    W, H, L, R, T, B = 760, 260, 34, 12, 30, 28
+    peak = max(allh)
+    step = max(1, math.ceil(peak / 4))
+    top = step * 4
+    x = lambda h: L + h * (W - L - R) / 23  # noqa: E731
+    y = lambda v: T + (1 - v / top) * (H - T - B)  # noqa: E731
+    parts = [f'<svg viewBox="0 0 {W} {H}" class="viz chart-anim" role="img" aria-label="Incidents par heure">'
+             '<defs><linearGradient id="gArea" x1="0" y1="0" x2="0" y2="1">'
+             '<stop offset="0" stop-color="var(--primary)" stop-opacity=".22"/>'
+             '<stop offset="1" stop-color="var(--primary)" stop-opacity="0"/></linearGradient></defs>']
+    for k in range(5):
+        v = step * k
+        parts.append(f'<line x1="{L}" x2="{W - R}" y1="{y(v):.1f}" y2="{y(v):.1f}" class="viz-grid"/>'
+                     f'<text x="{L - 8}" y="{y(v) + 4:.1f}" class="viz-cap" text-anchor="end">{v}</text>')
+    for h in range(0, 24, 3):
+        parts.append(f'<text x="{x(h):.1f}" y="{H - 8}" class="viz-cap" text-anchor="middle">{h} h</text>')
+    pts = [(x(h), y(v)) for h, v in enumerate(allh)]
+    line = _smooth(pts)
+    parts.append(f'<path d="{line} L{x(23):.1f} {y(0):.1f} L{x(0):.1f} {y(0):.1f} Z" fill="url(#gArea)" class="area-in"/>')
+    parts.append(f'<path d="{line}" class="line-draw" pathLength="1" fill="none" stroke="var(--primary)" stroke-width="2"/>')
+    parts.append(f'<path d="{_smooth([(x(h), y(v)) for h, v in enumerate(grave)])}" class="line-dash" '
+                 'fill="none" stroke="var(--danger)" stroke-width="1.6" stroke-dasharray="5 4"/>')
+    hmax = allh.index(peak)
+    parts.append(f'<circle cx="{x(hmax):.1f}" cy="{y(peak):.1f}" r="5" fill="var(--primary)" class="peak-dot"/>'
+                 f'<text x="{x(hmax):.1f}" y="{y(peak) - 12:.1f}" class="viz-lbl peak-lbl" text-anchor="middle">pic : {peak}</text>')
+    for h in range(24):  # zones de survol : une info-bulle par heure
+        parts.append(f'<rect x="{x(h) - 13:.1f}" y="{T}" width="26" height="{H - T - B}" class="hover-col">'
+                     f'<title>{h} h : {allh[h]} incident(s), dont {grave[h]} grave(s)</title></rect>')
+    return Markup("".join(parts) + "</svg>")
+
+
+def donut(segments: list[tuple[str, int, str]], center_value, center_label: str, aria: str) -> Markup:
+    """Anneau animé ; segments = (libellé, valeur, couleur CSS)."""
+    total = sum(v for _, v, _ in segments)
+    r, sw = 64, 20
+    c = 2 * math.pi * r
+    parts = [f'<div class="donut-wrap"><svg viewBox="0 0 180 180" class="donut" role="img" aria-label="{esc(aria)}">'
+             f'<circle cx="90" cy="90" r="{r}" fill="none" stroke="var(--bg-muted)" stroke-width="{sw}"/>']
+    start = -90.0
+    for label, v, color in segments:
+        if not v or not total:
+            continue
+        length = c * v / total
+        gap = 2.5 if len([s for s in segments if s[1]]) > 1 else 0
+        parts.append(f'<circle cx="90" cy="90" r="{r}" fill="none" stroke="{color}" stroke-width="{sw}" '
+                     f'stroke-dasharray="{max(0.1, length - gap):.2f} {c:.2f}" transform="rotate({start:.2f} 90 90)" '
+                     f'class="donut-seg" style="--len:{max(0.1, length - gap):.2f};--c:{c:.2f}">'
+                     f'<title>{esc(label)} : {v} ({100 * v / total:.0f} %)</title></circle>')
+        start += 360 * v / total
+    parts.append(f'<text x="90" y="88" text-anchor="middle" class="donut-val" data-count="{esc(center_value)}">{esc(center_value)}</text>'
+                 f'<text x="90" y="110" text-anchor="middle" class="viz-cap">{esc(center_label)}</text></svg>'
+                 '<ul class="donut-legend">')
+    for label, v, color in segments:
+        share = f"{100 * v / total:.0f} %" if total else "–"
+        parts.append(f'<li><i style="background:{color}"></i><span>{esc(label)}</span><b>{v}</b><small>{share}</small></li>')
+    return Markup("".join(parts) + "</ul></div>")
+
+
+def severity_donut(counts: dict, total: int) -> Markup:
+    return donut([(s, counts.get(s, 0), SEV_VAR[s]) for s in SEV_ORDER], total, "incidents", "Répartition par gravité")
+
+
+def status_donut(incs: list[dict]) -> Markup:
+    counts = {k: 0 for k in STATUS}
+    for i in incs:
+        counts[i["status"]] = counts.get(i["status"], 0) + 1
+    auto = counts.get("AUTO_EXECUTED", 0) + counts.get("EXECUTED", 0)
+    rate = f"{100 * auto / len(incs):.0f} %" if incs else "–"
+    return donut([(STATUS[k][0], counts.get(k, 0), STATUS_VAR[k]) for k in STATUS], rate, "traités sans attente",
+                 "Décisions de l'agent")
+
+
+def attack_bars(incs: list[dict]) -> Markup:
+    """Barres horizontales : nombre d'incidents par type d'attaque."""
+    n = {t: 0 for t in ATTACK_FR}
+    for i in incs:
+        n[i["attack_type"]] = n.get(i["attack_type"], 0) + 1
+    rows = sorted(n.items(), key=lambda kv: -kv[1])
+    peak = max([v for _, v in rows] + [1])
+    out = ['<ul class="hbars">']
+    for k, (t, v) in enumerate(rows):
+        color = ATTACK_VAR[list(ATTACK_FR).index(t) % len(ATTACK_VAR)] if t in ATTACK_FR else "var(--t-light)"
+        out.append(f'<li style="--d:{k * 70}ms"><span class="hb-label">{esc(ATTACK_FR.get(t, t))}</span>'
+                   f'<span class="hb-track"><i style="width:{100 * v / peak:.1f}%;background:{color}"></i></span>'
+                   f'<b>{v}</b></li>')
+    return Markup("".join(out) + "</ul>")
+
+
+def perf_bars(ba) -> Markup:
+    """Avant / après l'adaptation du modèle : précision, rappel, faux positifs."""
+    if not ba:
+        return Markup('<p class="muted chart-empty">Aucune mesure : lancez une évaluation dans Analyse.</p>')
+    before, after = ba
+    out = ['<ul class="pbars">']
+    for k, (key, label, better) in enumerate((("precision", "Précision", "haut"), ("recall", "Rappel", "haut"),
+                                              ("false_positive_rate", "Faux positifs", "bas"))):
+        b, a = before.get(key), after.get(key)
+        if a is None:
+            continue
+        good = b is None or (a >= b if better == "haut" else a <= b)
+        out.append(f'<li style="--d:{k * 90}ms"><div class="pb-head"><span>{label}</span>'
+                   f'<b class="{"up" if good else "down"}">{pct(a)}</b></div>'
+                   f'<div class="pb-row"><small>avant</small><span class="hb-track"><i class="before" style="width:{100 * (b or 0):.1f}%"></i></span><em>{pct(b)}</em></div>'
+                   f'<div class="pb-row"><small>après</small><span class="hb-track"><i style="width:{100 * a:.1f}%"></i></span><em>{pct(a)}</em></div></li>')
+    return Markup("".join(out) + '</ul><p class="muted note">Objectif : précision et rappel hauts, faux positifs bas.</p>')
+
+
+def pipeline_schema(stats: dict) -> Markup:
+    """Schéma animé du parcours d'une requête : de l'attaquant au serveur protégé, avec les chiffres en direct."""
+    nodes = [  # x, titre, sous-titre, chiffre, libellé du chiffre, couleur
+        (70, "Trafic entrant", "VM1 · Internet", stats["logs"], "journaux lus", "var(--info)"),
+        (250, "Signatures", "Suricata · règles", stats["sig"], "attaques connues", "var(--orange)"),
+        (430, "IA", "One-Class SVM", stats["ml"], "anomalies", "var(--purple)"),
+        (610, "Décision", "playbook gradué", stats["pending"], "à valider", "var(--warning)"),
+        (790, "Riposte", "blocage nftables", stats["blocked"], "ripostes", "var(--danger)"),
+    ]
+    parts = ['<svg viewBox="0 52 1000 196" class="viz pipeline" role="img" aria-label="Parcours d\'une requête dans CyberTron">'
+             '<defs><filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3" result="b"/>'
+             '<feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>'
+             '<linearGradient id="gWire" x1="0" x2="1"><stop offset="0" stop-color="var(--info)"/>'
+             '<stop offset="1" stop-color="var(--primary)"/></linearGradient></defs>'
+             '<path d="M70 95 H930" class="wire" />'
+             '<path d="M70 95 H930" class="wire-flow" />']
+    # paquets : légitimes (vers le serveur) et malveillants (arrêtés à la riposte)
+    for k in range(4):
+        parts.append(f'<circle r="5" class="pkt ok" filter="url(#glow)"><animateMotion dur="5s" begin="{k * 1.25}s" '
+                     'repeatCount="indefinite" path="M70 95 H930"/></circle>')
+    for k in range(3):
+        parts.append(f'<circle r="6" class="pkt bad" filter="url(#glow)"><animateMotion dur="4.2s" begin="{0.6 + k * 1.4}s" '
+                     'repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;.8;1" calcMode="linear" path="M70 95 H790"/>'
+                     f'<animate attributeName="opacity" values="1;1;0" keyTimes="0;.8;1" dur="4.2s" begin="{0.6 + k * 1.4}s" '
+                     'repeatCount="indefinite"/></circle>')
+    for x, title, sub, value, unit, color in nodes:
+        parts.append(f'<g class="node" style="--c:{color}"><circle cx="{x}" cy="95" r="30" class="node-halo"/>'
+                     f'<circle cx="{x}" cy="95" r="22" class="node-core"/>'
+                     f'<text x="{x}" y="101" text-anchor="middle" class="node-val" data-count="{value}">{value}</text>'
+                     f'<text x="{x}" y="150" text-anchor="middle" class="node-title">{esc(title)}</text>'
+                     f'<text x="{x}" y="168" text-anchor="middle" class="viz-cap">{esc(sub)}</text>'
+                     f'<text x="{x}" y="186" text-anchor="middle" class="node-unit">{esc(unit)}</text></g>')
+    # serveur protégé
+    parts.append('<g class="server"><rect x="890" y="55" width="80" height="80" rx="14" class="server-box"/>'
+                 '<path d="M930 72l16 6v12c0 10-7 16-16 18-9-2-16-8-16-18V78z" class="server-shield"/>'
+                 '<path d="m923 92 5 5 10-10" class="server-check"/>'
+                 '<text x="930" y="150" text-anchor="middle" class="node-title">Serveur web</text>'
+                 '<text x="930" y="168" text-anchor="middle" class="viz-cap">VM3 · DVWA protégé</text></g>')
+    # audit sous la chaîne
+    parts.append(f'<path d="M430 125 V215 H790 V125" class="wire thin"/><path d="M610 125 V215" class="wire thin"/>'
+                 f'<rect x="520" y="200" width="180" height="30" rx="15" class="audit-pill"/>'
+                 f'<text x="610" y="220" text-anchor="middle" class="viz-lbl">Audit scellé · {stats["audit"]} entrées</text>')
+    parts.append('<g class="legend-pkts"><circle cx="40" cy="232" r="5" class="pkt ok"/><text x="52" y="236" class="viz-cap">requête légitime</text>'
+                 '<circle cx="170" cy="232" r="5" class="pkt bad"/><text x="182" y="236" class="viz-cap">attaque bloquée</text></g>')
+    return Markup("".join(parts) + "</svg>")

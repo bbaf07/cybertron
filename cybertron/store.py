@@ -306,6 +306,10 @@ class Store:
             sql += " WHERE " + " AND ".join(where)
         return self._rows(sql + " ORDER BY seq", params)
 
+    def audit_count(self) -> int:
+        with self._lock:
+            return self.conn.execute("SELECT COUNT(*) FROM audit_log").fetchone()[0]
+
     def verify_audit(self) -> dict:
         """Recalcule toute la chaîne de hash (SQLite et, si présent, fichier JSON)."""
         problems: list[str] = []
