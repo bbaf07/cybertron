@@ -696,8 +696,19 @@ def action_protection():
                 lifted += 1
             else:
                 failed += 1
+        swept = ""
+        try:
+            responder = getattr(h.agent, "responder", None)
+            if responder is not None:
+                r = responder.lift_all_bans()
+                if r.get("status") in ("executed", "dry_run", "skipped"):
+                    swept = ", pare-feu purgé (bans fantômes levés)"
+                else:
+                    swept = ", purge pare-feu en échec (voir journaux)"
+        except Exception:
+            swept = ", purge pare-feu indisponible"
         detail = (f"moteur + Suricata {'arrêtés' if stopped else 'TOUJOURS ACTIFS'}, {lifted} blocage(s) levé(s)"
-                  + (f", {failed} annulation(s) en échec" if failed else ""))
+                  + (f", {failed} annulation(s) en échec" if failed else "") + swept)
         with h.lock:
             h.store.append_audit("protection", operator=g.user, decision="désactivée",
                                  comment=f"mode transparent : {detail}")

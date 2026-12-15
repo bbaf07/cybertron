@@ -201,6 +201,24 @@ class ResponseExecutor:
             ["nft", "add", "rule", "inet", TABLE, FORWARD, "ip6", "saddr", f"@{SET6}", "drop"],
         ]
 
+    def lift_all_bans(self) -> dict:
+        """Leve TOUS les blocages d'IP (y compris les bans \"fantomes\" non suivis en base) :
+        on purge les chaines nftables de CyberTron. Les chaines sont (re)creees si besoin, puis
+        videes de leurs regles de drop. En mode simule, ne fait rien. Idempotent et sans danger.
+        Le moteur reconstruit les regles au prochain blocage reel."""
+        if not self.real:
+            return {"status": "skipped", "output": "mode simule"}
+        cmds = [
+            ["nft", "add", "table", "inet", TABLE],
+            ["nft", "add", "chain", "inet", TABLE, CHAIN, "{", "type", "filter", "hook", "input",
+             "priority", "-10", ";", "policy", "accept", ";", "}"],
+            ["nft", "flush", "chain", "inet", TABLE, CHAIN],
+            ["nft", "add", "chain", "inet", TABLE, FORWARD, "{", "type", "filter", "hook", "forward",
+             "priority", "-10", ";", "policy", "accept", ";", "}"],
+            ["nft", "flush", "chain", "inet", TABLE, FORWARD],
+        ]
+        return self._execute(cmds)
+
     def block_commands(self, ip: str, backend: str) -> tuple[list[list[str]], list[list[str]]]:
         """(commandes de blocage, commandes d'annulation) pour une IP déjà contrôlée."""
         v6 = ipaddress.ip_address(ip).version == 6
