@@ -73,7 +73,7 @@ def notifications_for(h) -> dict:
 
 
 # --------------------------------------------------------------------------- accès
-PUBLIC = {"web.signin", "web.signup", "web.healthz", "static"}
+PUBLIC = {"web.signin", "web.signup", "web.healthz", "web.set_lang", "static"}
 
 
 @bp.before_request
@@ -221,6 +221,17 @@ def signout():
         auth.record_logout(hub().store, g.user)
     session.clear()
     return redirect(url_for("web.signin"))
+
+
+@bp.route("/lang/<code>")
+def set_lang(code: str):
+    """Bascule français / anglais : mémorisée un an dans un cookie, puis retour à la même page."""
+    from .i18n import COOKIE, LANGS
+    if code not in LANGS:
+        abort(404)
+    resp = redirect(safe_next(request.args.get("next"), url_for("web.index")))
+    resp.set_cookie(COOKIE, code, max_age=365 * 24 * 3600, samesite="Lax", httponly=True)
+    return resp
 
 
 @bp.route("/")

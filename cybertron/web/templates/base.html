@@ -1,6 +1,6 @@
 {% from "macros.html" import icon, csrf with context %}
 <!doctype html>
-<html lang="fr">
+<html lang="{{ lang }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -50,6 +50,7 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
           <span>Rechercher un incident, une IP…</span><kbd class="kbd">Ctrl K</kbd>
         </button>
+        {% set here = request.path ~ ('?' ~ request.query_string.decode() if request.query_string else '') %}<a class="icon-btn lang-btn" href="{{ url_for('web.set_lang', code='fr' if lang == 'en' else 'en', next=here) }}" title="{{ 'Passer en français' if lang == 'en' else 'Switch to English' }}" aria-label="{{ 'Passer en français' if lang == 'en' else 'Switch to English' }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18z"/></svg><span>{{ 'FR' if lang == 'en' else 'EN' }}</span></a>
         <div class="dd-wrap">
           <button class="icon-btn" data-dropdown aria-label="Incidents récents">{{ icon('bell') }}<span class="count danger" id="bellCount" {% if not pending_count %}hidden{% endif %}>{{ pending_count }}</span></button>
           <div class="dd-menu" role="menu">
@@ -95,7 +96,7 @@
   </div>
 </div>
 <script>window.CT = {{ {'csrf': csrf_token, 'analyst': is_analyst, 'admin': is_admin,
-  'pending': pending_count, 'urls': {'search': url_for('web.api_search'), 'suggest': url_for('web.api_suggest'),
+  'pending': pending_count, 'tr': tr_js, 'urls': {'search': url_for('web.api_search'), 'suggest': url_for('web.api_suggest'),
   'state': url_for('web.api_state'), 'stream': url_for('web.stream_step')}}|tojson }};</script>
 <script src="{{ url_for('static', filename='cybertron.js') }}" defer></script>
 {% block scripts %}{% endblock %}

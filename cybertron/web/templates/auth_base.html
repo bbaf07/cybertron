@@ -1,6 +1,6 @@
 {% from "macros.html" import icon with context %}
 <!doctype html>
-<html lang="fr">
+<html lang="{{ lang }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -24,6 +24,7 @@
     <div class="auth-aside-footer"><span>CyberTron · P2027-4</span><span>LABORATOIRE UNIQUEMENT</span></div>
   </aside>
   <main class="auth-main">
+    {% set here = request.path ~ ('?' ~ request.query_string.decode() if request.query_string else '') %}<a class="icon-btn lang-btn auth-lang" href="{{ url_for('web.set_lang', code='fr' if lang == 'en' else 'en', next=here) }}" title="{{ 'Passer en français' if lang == 'en' else 'Switch to English' }}" aria-label="{{ 'Passer en français' if lang == 'en' else 'Switch to English' }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18z"/></svg><span>{{ 'FR' if lang == 'en' else 'EN' }}</span></a>
     {% block top %}{% endblock %}
     <div class="auth-card">
       {% with msgs = get_flashed_messages(with_categories=true) %}
@@ -33,6 +34,7 @@
     </div>
   </main>
 </div>
+<script>window.CT = {{ {'tr': tr_js}|tojson }};</script>
 <script src="{{ url_for('static', filename='cybertron.js') }}" defer></script>
 </body>
 </html>

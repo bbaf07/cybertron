@@ -329,3 +329,10 @@ html.sb-mini .sb-toggle .sb-chev{transform:rotate(180deg)}
 }
 .hero{flex-wrap:wrap}.hero .hero-text{flex:1 1 460px;min-width:0}.hero .hero-sub{max-width:760px}
 @media(max-width:720px){.hero .hero-text{flex:0 0 auto;width:100%}}
+
+/* bascule de langue FR / EN */
+.lang-btn{width:auto;padding:0 10px;gap:6px;font-size:12px;font-weight:600;letter-spacing:.04em;text-decoration:none}
+.lang-btn svg{width:16px;height:16px;flex:none}
+.auth-main{position:relative}
+.auth-lang{position:absolute;top:20px;right:24px}
+.clamp-4{display:-webkit-box;-webkit-line-clamp:4;line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}

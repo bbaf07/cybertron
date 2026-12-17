@@ -81,7 +81,7 @@
       <dt>Événements</dt><dd>{{ focus.event_count }}</dd>
       <dt>Action</dt><dd>{{ focus.action_taken }}</dd>
     </dl>
-    <p class="why">{{ (focus.explanation or '')[:260] }}{{ '…' if (focus.explanation or '')|length > 260 }}</p>
+    <p class="why clamp-4">{{ focus.explanation or '' }}</p>
     {% set adv = p.advice(focus.attack_type) %}
     <div class="peek-advice"><div class="eyebrow">Comment éviter cette attaque</div>
       <ul class="plain">{% for r in adv['items'][:3] %}<li>{{ r }}</li>{% endfor %}</ul></div>

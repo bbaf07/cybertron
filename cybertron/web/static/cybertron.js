@@ -1,6 +1,7 @@
 /* CyberTron : comportements de l'interface (thème, menus, recherche, autocomplétion, flux simulé) */
 (function () {
   "use strict";
+  window._t = function (s) { return (window.CT && CT.tr && CT.tr[s]) || s; };
   var CT = window.CT || { urls: {} };
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
@@ -44,9 +45,9 @@
   var pal = null, palItems = [], palSel = 0;
   function buildPalette() {
     pal = document.createElement("div"); pal.className = "palette-backdrop";
-    pal.innerHTML = '<div class="palette-modal" role="dialog" aria-modal="true" aria-label="Recherche"><div class="palette-input-row">' +
+    pal.innerHTML = '<div class="palette-modal" role="dialog" aria-modal="true" aria-label="' + _t("Recherche") + '"><div class="palette-input-row">' +
       '<svg class="palette-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>' +
-      '<input class="palette-input" type="text" placeholder="Page, incident, IP, compte…" autocomplete="off" spellcheck="false" aria-label="Rechercher"><span class="palette-esc">esc</span></div>' +
+      '<input class="palette-input" type="text" placeholder="' + _t("Page, incident, IP, compte…") + '" autocomplete="off" spellcheck="false" aria-label="' + _t("Rechercher") + '"><span class="palette-esc">esc</span></div>' +
       '<div class="palette-results" role="listbox"></div></div>';
     document.body.appendChild(pal);
     var input = $(".palette-input", pal);
@@ -67,7 +68,7 @@
       palItems = d.results || []; palSel = 0; var box = $(".palette-results", pal);
       box.innerHTML = palItems.length ? palItems.map(function (it, i) {
         return '<a class="palette-item" role="option" aria-selected="' + (i === 0) + '" href="' + esc(it.href) + '"><svg viewBox="0 0 24 24">' + (ICONS[it.kind] || ICONS.page) + '</svg><span>' + esc(it.label) + '</span><small>' + esc(it.hint || it.section) + '</small></a>';
-      }).join("") : '<div class="palette-item muted">Aucun résultat pour « ' + esc(q) + ' ».</div>';
+      }).join("") : '<div class="palette-item muted">' + esc(_t("Aucun résultat pour « {q} ».").replace("{q}", q)) + '</div>';
     }).catch(function () {});
   }
   function openPalette() { if (!pal) buildPalette(); document.body.classList.add("has-palette-open"); var i = $(".palette-input", pal); i.value = ""; query(""); setTimeout(function () { i.focus(); }, 30); }
@@ -233,19 +234,19 @@
   }
 
   /* ---- flux simulé : lecture en direct, lot, tout ingérer ---- */
-  var timer = null, SPEED = { "Lente": 60, "Normale": 160, "Rapide": 450 };
+  var timer = null, SPEED = { "Lente": 60, "Normale": 160, "Rapide": 450, "Slow": 60, "Normal": 160, "Fast": 450 };
   function csrfHeaders() { return { "Content-Type": "application/json", "X-CSRF-Token": CT.csrf, "X-Requested-With": "fetch" }; }
   function step(body) {
     return fetch(CT.urls.stream, { method: "POST", credentials: "same-origin", headers: csrfHeaders(), body: JSON.stringify(body) }).then(function (r) {
-      if (!r.ok) return r.json().then(function (j) { throw new Error(j.error || "Erreur"); }); return r.json();
+      if (!r.ok) return r.json().then(function (j) { throw new Error(j.error || _t("Erreur")); }); return r.json();
     });
   }
   function paintStream(d) {
     var bar = $("#liveBar"), txt = $("#liveText");
     if (bar) bar.style.width = d.pct.toFixed(1) + "%";
-    if (txt) txt.textContent = d.pos + " / " + d.total + " journaux" + (d.last_ts ? " · " + d.last_ts : "");
+    if (txt) txt.textContent = d.pos + " / " + d.total + " " + _t("journaux") + (d.last_ts ? " · " + d.last_ts : "");
   }
-  function stopLive() { clearInterval(timer); timer = null; var t = $("#liveToggle"); if (t) t.checked = false; var b = $("#liveBadge"); if (b) b.textContent = "En pause"; }
+  function stopLive() { clearInterval(timer); timer = null; var t = $("#liveToggle"); if (t) t.checked = false; var b = $("#liveBadge"); if (b) b.textContent = _t("En pause"); }
   function runStep(body) {
     return step(body).then(function (d) {
       paintStream(d);
@@ -259,12 +260,12 @@
     t.checked = !!wasLive && !!timer;
     t.addEventListener("change", function () {
       if (t.checked) {
-        $("#liveBadge").textContent = "En direct";
+        $("#liveBadge").textContent = _t("En direct");
         timer = setInterval(function () { runStep({ op: "step", n: SPEED[$("#liveSpeed").value] || 160 }); }, 1500);
       } else stopLive();
     });
     $("#batchBtn").addEventListener("click", function () { runStep({ op: "step", n: parseInt($("#batchSize").value, 10) }); });
-    $("#allBtn").addEventListener("click", function () { if (confirm("Ingérer tout le reste de la journée ?")) runStep({ op: "all" }); });
+    $("#allBtn").addEventListener("click", function () { if (confirm(_t("Ingérer tout le reste de la journée ?"))) runStep({ op: "all" }); });
   }
   if ($("#liveToggle")) bindLive(false);
 
@@ -331,7 +332,7 @@
   function sync() {
     var mini = document.documentElement.classList.contains("sb-mini");
     b.setAttribute("aria-expanded", mini ? "false" : "true");
-    b.setAttribute("aria-label", mini ? "Déplier le menu" : "Réduire le menu");
+    b.setAttribute("aria-label", mini ? _t("Déplier le menu") : _t("Réduire le menu"));
   }
   sync();
   b.addEventListener("click", function () {

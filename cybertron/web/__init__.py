@@ -7,6 +7,7 @@ comptes. Lancement : ``python -m cybertron web`` (ou ``gunicorn "cybertron.web:c
 
 from __future__ import annotations
 
+import json
 import os
 import secrets
 import threading
@@ -64,6 +65,9 @@ def _secret_key(cfg: dict) -> str:
     return key
 
 
+from . import i18n  # noqa: E402
+
+
 def create_app(cfg: dict | None = None, agent: CyberTronAgent | None = None) -> Flask:
     from .routes import bp
 
@@ -86,6 +90,17 @@ def create_app(cfg: dict | None = None, agent: CyberTronAgent | None = None) -> 
 
     @app.after_request
     def _headers(resp):
+        # Version anglaise : la page (ou le JSON) française est traduite à la sortie.
+        if (request.cookies.get(i18n.COOKIE) == "en" and request.endpoint != "static"
+                and not resp.direct_passthrough and not resp.is_streamed):
+            if resp.mimetype == "text/html":
+                resp.set_data(i18n.translate_html(resp.get_data(as_text=True)))
+            elif resp.mimetype == "application/json":
+                try:
+                    data = json.loads(resp.get_data(as_text=True))
+                    resp.set_data(json.dumps(i18n.translate_json(data), ensure_ascii=False))
+                except ValueError:
+                    pass
         resp.headers.setdefault("X-Content-Type-Options", "nosniff")
         resp.headers.setdefault("X-Frame-Options", "DENY")
         resp.headers.setdefault("Referrer-Policy", "same-origin")
@@ -106,7 +121,9 @@ def create_app(cfg: dict | None = None, agent: CyberTronAgent | None = None) -> 
         extra = {}
         if user:
             extra = {"nav": nav_for(role, request.endpoint), **notifications_for(hub)}
-        return {"user": user, "role": role, "role_label": auth.ROLE_LABELS.get(role, ""),
+        lang = "en" if request.cookies.get(i18n.COOKIE) == "en" else "fr"
+        return {"lang": lang, "tr_js": i18n.js_strings(i18n.JS_KEYS) if lang == "en" else {},
+                "user": user, "role": role, "role_label": auth.ROLE_LABELS.get(role, ""),
                 "is_analyst": auth.can_analyze(role), "is_admin": role == "admin",
                 "csrf_token": session.get("csrf", ""), "p": present, "today": present.today_fr(), "agent": hub.agent,
                 "initials": (user or "?")[:2].upper(), **extra}
